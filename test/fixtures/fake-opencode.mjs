@@ -1,3 +1,8 @@
+import { createHash } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { homedir, hostname } from 'node:os';
+import { join } from 'node:path';
+
 const [command, ...rest] = process.argv.slice(2);
 if (process.env.FAKE_OPENCODE_BROKEN) {
   process.stderr.write('error while loading shared libraries: libstdc++.so.6\n');
@@ -7,7 +12,16 @@ if (command === '--version') {
   process.stdout.write(`${process.env.FAKE_OPENCODE_VERSION ?? '1.19.6'}\n`);
   process.exit(0);
 }
+function leaveInstallLock() {
+  const state = process.env.XDG_STATE_HOME || join(process.env.HOME || homedir(), '.local', 'state');
+  const config = join(process.env.XDG_CONFIG_HOME || join(process.env.HOME || homedir(), '.config'), 'opencode');
+  const lock = join(state, 'opencode', 'locks', `${createHash('sha1').update(`npm-install:${config}`).digest('hex')}.lock`);
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, 'heartbeat'), '');
+  writeFileSync(join(lock, 'meta.json'), JSON.stringify({ token: 'fake', pid: process.pid, hostname: hostname(), createdAt: new Date().toISOString() }));
+}
 if (command === 'models') {
+  leaveInstallLock();
   const verbose = rest.includes('--verbose');
   const models = [
     { id: 'big-pickle', providerID: 'opencode', name: 'Big Pickle', family: 'big-pickle', release_date: '2026-09-01', limit: { context: 200000 }, variants: { low: {}, high: {} } },

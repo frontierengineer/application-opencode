@@ -58,6 +58,8 @@ export async function nodeAware(machine: Machine, path: string): Promise<Command
 }
 
 export interface Ran {
+  // The process that ran, until its output closed; null when none started.
+  pid: number | null;
   code: number | null;
   stdout: string;
   stderr: string;
@@ -71,6 +73,8 @@ export interface RunOptions {
   timeoutMilliseconds: number;
 }
 
+const killedGraceMilliseconds = 5_000;
+
 export function run(machine: Machine, command: Command, args: readonly string[], options: RunOptions): Promise<Ran> {
   return new Promise((done) => {
     const path = [dirname(machine.execPath), machine.env.PATH ?? ''].filter(Boolean).join(delimiter);
@@ -82,20 +86,28 @@ export function run(machine: Machine, command: Command, args: readonly string[],
     let stdout = '';
     let stderr = '';
     let settled = false;
+    let timedOut: string | null = null;
+    let grace: NodeJS.Timeout | undefined;
     const settle = (ran: Ran) => {
       if (settled) return;
       settled = true;
       clearTimeout(deadline);
+      clearTimeout(grace);
       done(ran);
     };
+    const killed = () => ({ pid: child.pid ?? null, code: null, stdout, stderr, error: timedOut });
+    // A killed process is answered once its output closes, so it has ended
+    // by then, or after killedGraceMilliseconds when something it started
+    // still holds its output.
     const deadline = setTimeout(() => {
+      timedOut = `it did not finish within ${Math.round(options.timeoutMilliseconds / 1000)} s`;
       child.kill('SIGKILL');
-      settle({ code: null, stdout, stderr, error: `it did not finish within ${Math.round(options.timeoutMilliseconds / 1000)} s` });
+      grace = setTimeout(() => settle(killed()), killedGraceMilliseconds);
     }, options.timeoutMilliseconds);
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
     child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
-    child.on('error', (error) => settle({ code: null, stdout, stderr, error: error.message }));
-    child.on('close', (code) => settle({ code, stdout, stderr, error: null }));
+    child.on('error', (error) => settle({ pid: child.pid ?? null, code: null, stdout, stderr, error: error.message }));
+    child.on('close', (code) => settle(timedOut === null ? { pid: child.pid ?? null, code, stdout, stderr, error: null } : killed()));
   });
 }
 

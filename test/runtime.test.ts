@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Failure, LaunchedAgent, RuntimeLaunchInput, RuntimeProbe } from '../../application';
 import { agentVersion, createOpenCodeRuntime } from '../src/runtime.ts';
@@ -64,6 +66,28 @@ test('a worker without OpenCode reports it missing, install puts the pinned vers
       ],
     },
   ]);
+});
+
+function lockOf(h: ReturnType<typeof harness>, name: string, pid: number, host = hostname()): string {
+  const lock = join(h.home, '.local', 'state', 'opencode', 'locks', `${name}.lock`);
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, 'heartbeat'), '');
+  writeFileSync(join(lock, 'meta.json'), JSON.stringify({ token: name, pid, hostname: host, createdAt: '2026-11-17T12:00:00.000Z' }));
+  return lock;
+}
+
+const endedPid = (): number => Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout);
+
+test("the lock a model refresh leaves in OpenCode's state as it exits is removed, and a lock another process left is kept for OpenCode to take back", async () => {
+  const h = harness();
+  const runtime = createOpenCodeRuntime(h.context, h.machine);
+  const otherLeft = lockOf(h, 'other', endedPid());
+  const held = lockOf(h, 'held', process.pid);
+  await runtime.install();
+  await eventually(async () => probeOf(await runtime.probe()), (answer) => (answer.models?.length ?? 0) > 0);
+  const locks = join(h.home, '.local', 'state', 'opencode', 'locks');
+  assert.deepEqual(await eventually(async () => readdirSync(locks).sort(), (left) => left.length === 2), ['held.lock', 'other.lock']);
+  assert.deepEqual([existsSync(otherLeft), existsSync(held)], [true, true]);
 });
 
 test('an OpenCode that does not start says so with its own words', async () => {

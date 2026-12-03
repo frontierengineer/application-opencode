@@ -1,5 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { clearLocksLeftBy } from '../src/locks.ts';
 import { realMachine, run } from '../src/machine.ts';
 
 test('a command that runs too long is killed and answered as not finished', async () => {
@@ -13,4 +17,16 @@ test('a command that runs too long is killed and answered as not finished', asyn
 test('a command that finishes in time answers its output and exit code', async () => {
   const ran = await run(realMachine, { command: process.execPath, args: ['-e', 'process.stdout.write("out"); process.exit(3)'] }, [], { timeoutMilliseconds: 10_000 });
   assert.deepEqual({ code: ran.code, stdout: ran.stdout, error: ran.error }, { code: 3, stdout: 'out', error: null });
+});
+
+test('a command killed for running too long is answered once it has ended, and the lock it took is then removed', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'opencode-locks-'));
+  const machine = { ...realMachine, env: { HOME: home } };
+  const lock = join(home, '.local', 'state', 'opencode', 'locks', 'taken.lock');
+  const script = `require('fs').mkdirSync(${JSON.stringify(lock)}, { recursive: true }); require('fs').writeFileSync(${JSON.stringify(join(lock, 'meta.json'))}, JSON.stringify({ pid: process.pid, hostname: require('os').hostname() })); setTimeout(() => {}, 60_000)`;
+  const ran = await run(machine, { command: process.execPath, args: ['-e', script] }, [], { timeoutMilliseconds: 1_000 });
+  assert.match(ran.error ?? '', /did not finish within/);
+  assert.ok(ran.pid !== null && existsSync(lock));
+  await clearLocksLeftBy(machine, ran.pid);
+  assert.equal(existsSync(lock), false);
 });

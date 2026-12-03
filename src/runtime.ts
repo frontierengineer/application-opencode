@@ -13,7 +13,8 @@ import type {
 } from '../../application';
 import { launchConfig, merge } from './config.ts';
 import { type InstallOutcome, Installer, npmInstall } from './installer.ts';
-import { type Command, type Machine, firstExecutable, homeOf, lastLines, nodeAware, realMachine, run, which } from './machine.ts';
+import { clearLocksLeftBy } from './locks.ts';
+import { type Command, type Machine, type Ran, firstExecutable, homeOf, lastLines, nodeAware, realMachine, run, which } from './machine.ts';
 import { parseModels, toRuntimeModels } from './models.ts';
 import { failure, text } from './text.ts';
 import { judgeVersion } from './version.ts';
@@ -121,13 +122,19 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
     return cache;
   }
 
+  async function listModels(binary: Binary, args: string[]): Promise<Ran> {
+    const ran = await run(machine, binary.command, args, { cwd: context.directories.scratch, timeoutMilliseconds: 60_000 });
+    if (ran.pid !== null) await clearLocksLeftBy(machine, ran.pid);
+    return ran;
+  }
+
   function refreshModels(binary: Binary, key: string, force = false): Promise<void> {
     if (refreshing) return refreshing;
     if (!force && machine.now() - refreshFailedAt < retryRefreshAfterMilliseconds) return Promise.resolve();
     refreshing = (async () => {
       try {
-        let ran = await run(machine, binary.command, ['models', '--verbose'], { cwd: context.directories.scratch, timeoutMilliseconds: 60_000 });
-        if (ran.code !== 0) ran = await run(machine, binary.command, ['models'], { cwd: context.directories.scratch, timeoutMilliseconds: 60_000 });
+        let ran = await listModels(binary, ['models', '--verbose']);
+        if (ran.code !== 0) ran = await listModels(binary, ['models']);
         if (ran.code !== 0) throw new Error(ran.error ?? (lastLines(ran.stderr) || `exit code ${ran.code}`));
         const models = toRuntimeModels(parseModels(ran.stdout));
         if (models.length === 0) throw new Error('OpenCode listed no models');
