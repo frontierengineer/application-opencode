@@ -45,6 +45,12 @@ test('the configuration view states OpenCode on every worker, its models, and ho
   for (const mode of ['dark', 'light'] as const) await checkView(mode);
 });
 
+// Each control the view shows with no data-info, by Frontier's own check of it.
+async function undescribed(page: Page): Promise<string[]> {
+  const { undescribedIn } = (await import(join(frontier, 'scripts', 'tools', 'ui', 'undescribed.ts'))) as { undescribedIn: (root: unknown) => string[] };
+  return page.evaluate<string[]>(`(${undescribedIn.toString()})(document)`);
+}
+
 async function checkView(mode: 'dark' | 'light'): Promise<void> {
   const page = await browser!.newPage({ viewport: { width: 1100, height: 820 } });
   await page.setContent(frameDocument(designSystem, mode));
@@ -60,6 +66,7 @@ async function checkView(mode: 'dark' | 'light'): Promise<void> {
     ['New box', 'Not reportedThis worker has not reported on OpenCode yet.', 'None listed yet'],
   ]);
   assert.equal(await page.evaluate<string>("document.querySelector('tbody tr:nth-child(1)  frontier-badge').dataset.tone"), 'success');
+  assert.deepEqual(await undescribed(page), [], 'controls with no data-info, every worker listed');
   await page.getByRole('button', { name: 'Copy command' }).click();
   await page.getByText('Command copied.').waitFor();
   assert.deepEqual(await page.evaluate<string[]>('window.clipboard'), ['opencode auth login']);
@@ -71,4 +78,10 @@ async function checkView(mode: 'dark' | 'light'): Promise<void> {
   }
   assert.equal(state, 'Ready');
   if (shots) await page.screenshot({ path: join(shots, `configuration-${mode}.png`) });
+  await page.evaluate("window.giveModels('w4', 9)");
+  await page.locator('summary').first().waitFor();
+  assert.deepEqual(await undescribed(page), [], 'controls with no data-info, a worker offering more models than show');
+  await page.evaluate('window.dropWorkers()');
+  await page.getByRole('button', { name: 'Check again' }).waitFor();
+  assert.deepEqual(await undescribed(page), [], 'controls with no data-info, with no worker');
 }
