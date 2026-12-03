@@ -154,6 +154,17 @@ test("an OpenCode the person installed that is too old, of another major version
   }
 });
 
+test('the pinned OpenCode is found by the bin its package names, not by the launcher npm puts in node_modules/.bin', async () => {
+  const h = harness();
+  const runtime = createOpenCodeRuntime(h.context, h.machine);
+  assert.equal(await runtime.install(), undefined);
+  rmSync(join(h.base, 'private', 'agent', 'node_modules', '.bin'), { recursive: true, force: true });
+  assert.equal(probeOf(await runtime.probe()).ready, true);
+  const launched = (await runtime.launch(launchInput(h.home))) as LaunchedAgent;
+  assert.equal(h.spawned[0]?.command, join(h.base, 'private', 'agent', 'node_modules', 'opencode-ai', 'bin', 'opencode'));
+  await launched.stop();
+});
+
 test('an install that cannot reach the registry, or reaches it through an untrusted certificate, says so', async () => {
   const h = harness();
   const runtime = createOpenCodeRuntime(h.context, h.machine);

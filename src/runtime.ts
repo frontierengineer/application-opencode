@@ -63,9 +63,13 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
   async function privateBinary(): Promise<Binary | null> {
     const pkg = await readJson(join(prefix, 'node_modules', agentPackage, 'package.json'));
     if (!pkg || pkg.version !== agentVersion) return null;
-    const path = join(prefix, 'node_modules', '.bin', machine.platform === 'win32' ? 'opencode.cmd' : 'opencode');
+    const bins = pkg.bin;
+    const relative = typeof bins === 'string' ? bins : bins && typeof bins === 'object' ? (bins as Record<string, unknown>).opencode : undefined;
+    if (typeof relative !== 'string') return null;
+    const path = join(prefix, 'node_modules', agentPackage, relative);
     if (!existsSync(path)) return null;
-    return { command: await nodeAware(machine, path), path };
+    const command = await nodeAware(machine, path);
+    return command ? { command, path } : null;
   }
 
   let said = '';
@@ -78,8 +82,9 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
   async function locate(): Promise<Binary | null> {
     const found = (await which(machine, 'opencode')) ?? (await firstExecutable([join(homeOf(machine), '.opencode', 'bin', 'opencode')]));
     let passedOver = '';
-    if (found) {
-      const own: Binary = { command: await nodeAware(machine, found), path: found };
+    const command = found ? await nodeAware(machine, found) : null;
+    if (found && command) {
+      const own: Binary = { command, path: found };
       const checked = await check(own);
       const verdict = checked.problem === null ? judgeVersion(checked.version, agentMinimum) : null;
       if (verdict?.usable) {
