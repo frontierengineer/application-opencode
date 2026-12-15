@@ -11,7 +11,7 @@ import type {
   RuntimeProbe,
   Unavailable,
 } from '../../application';
-import { launchConfig, merge } from './config.ts';
+import { launchConfig, merge, withoutPersonalSetup } from './config.ts';
 import { type InstallOutcome, Installer, npmInstall } from './installer.ts';
 import { clearLocksLeftBy } from './locks.ts';
 import { type Command, type Machine, type Ran, firstExecutable, homeOf, lastLines, nodeAware, realMachine, run, which } from './machine.ts';
@@ -213,7 +213,17 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
     if (!binary) return failure(t('launch.missing'), true);
     const environment: Record<string, string> = { ...input.environment };
     let config: unknown = launchConfig(input);
-    const existing = input.environment.OPENCODE_CONFIG_CONTENT ?? machine.env.OPENCODE_CONFIG_CONTENT;
+    const impersonal = input.options.withoutPersonalSetup === true;
+    if (impersonal) {
+      const empty = join(context.directories.private, 'no-personal-setup');
+      try {
+        await mkdir(empty, { recursive: true });
+      } catch (error) {
+        return failure(t('launch.no_empty_setup', { reason: error instanceof Error ? error.message : String(error) }), true);
+      }
+      Object.assign(environment, withoutPersonalSetup(empty));
+    }
+    const existing = impersonal ? undefined : input.environment.OPENCODE_CONFIG_CONTENT ?? machine.env.OPENCODE_CONFIG_CONTENT;
     if (existing) {
       try {
         config = merge(JSON.parse(existing), config);
@@ -221,7 +231,7 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
         void context.logger.warn('OPENCODE_CONFIG_CONTENT on this worker is not JSON, so it was replaced for this session');
       }
     }
-    if (Object.keys(config as Record<string, unknown>).length > 0) environment.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
+    if (impersonal || Object.keys(config as Record<string, unknown>).length > 0) environment.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
     const spawned = await context.spawnAgent({
       command: binary.command.command,
       args: [...binary.command.args, 'acp'],

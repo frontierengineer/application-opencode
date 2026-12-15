@@ -46,6 +46,22 @@ The session's model, its variant and the agent definition reach OpenCode as
 - A variant is set on that agent, or on the `build` agent when there is no
   definition.
 
+A session may be given less than everything, by the Runtime's options, which an
+Application starting one passes as `runtimeOptions`:
+
+- `frontierTools` names the only Frontier tools the agent gets, such as
+  `open_page, call_method`. A tool a later Frontier adds is left out.
+- `confined` gives the agent no shell, no edits, no web and no Frontier tool that
+  `frontierTools` does not name, and lets it read only files in the directory it
+  runs in, which sessions with no workspace share. Its title is asked of its own model. These
+  are OpenCode's own permissions, set to refuse and never to ask, at the top
+  and on the agent itself, so the person's configuration does not undo them.
+- `withoutPersonalSetup` leaves out the person's own instructions, skills and
+  OpenCode configuration, which OpenCode otherwise sends with the first prompt.
+
+OpenCode's free models refuse an OpenCode whose own tools are taken away
+altogether, so a confined session keeps the ones that read.
+
 Every process the Runtime runs has a deadline, so a probe always answers:
 `opencode --version` is given 15 seconds and `opencode models` 60.
 
@@ -60,7 +76,7 @@ appearance.
 | --- | --- |
 | `contributions.json` | The Application as data: its runtime and configuration view. |
 | `worker.ts`, `src/runtime.ts` | The runtime: probe, install and launch. |
-| `src/config.ts` | The session's model, variant and agent definition as OpenCode config. |
+| `src/config.ts` | The session's model, variant, agent definition and limits as OpenCode config. |
 | `src/models.ts` | Reading `opencode models` into the interface's models. |
 | `src/definition.ts` | Reading an agent definition's front matter. |
 | `src/installer.ts`, `src/machine.ts`, `src/version.ts` | Finding npm, running installs once at a time and naming a registry that cannot be reached, running processes with a deadline, and judging the version of an OpenCode the person installed. |

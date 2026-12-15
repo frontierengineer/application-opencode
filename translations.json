@@ -15,6 +15,7 @@
     "log.passed_over_newer_major": "The OpenCode at {path} is {version}, a major version after {minimum} that Frontier has not been tested with, so it is not used.",
     "log.passed_over_unknown": "The OpenCode at {path} does not say its version, so it is not used.",
     "log.passed_over_broken": "The OpenCode at {path} does not start ({reason}), so it is not used.",
+    "launch.no_empty_setup": "OpenCode could not be started without your own setup: {reason}.",
     "launch.missing": "OpenCode is not installed on this worker yet. It is installed automatically, then the session starts.",
     "status.about_heading": "What OpenCode needs",
     "status.about": "OpenCode works at once with its free models, with nothing to sign in to. To use your own model provider, such as Anthropic, OpenAI or a local model, sign in to it once on each worker in OpenCode itself. Frontier installs OpenCode on every worker and never holds your sign-in.",

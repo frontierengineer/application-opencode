@@ -249,6 +249,56 @@ test('the launch config is empty for the default definition, and a variant alone
   });
 });
 
+test('frontierTools gives the agent only the Frontier tools named, whatever Frontier adds later', () => {
+  const rules = { 'frontier_*': 'deny', frontier_frontier_open_page: 'allow', frontier_frontier_call_method: 'allow' };
+  assert.deepEqual(launchConfig({ ...launchInput('/tmp'), options: { frontierTools: 'open_page, frontier.call_method' } }), {
+    permission: rules,
+    agent: { build: { permission: rules } },
+  });
+  assert.deepEqual(launchConfig({ ...launchInput('/tmp'), options: { frontierTools: ' ', confined: false, withoutPersonalSetup: false } }), {});
+  assert.equal(Object.keys(rules)[0], 'frontier_*');
+});
+
+test('a confined session is refused everything but reading its own directory and the Frontier tools named, and nothing is ever asked', () => {
+  const config = launchConfig({
+    ...launchInput('/tmp'),
+    options: { frontierTools: 'open_page', confined: true },
+    model: { modelId: 'opencode/deepseek-v4.1-flash-free', settings: {} },
+    agentDefinition: '---\nname: guide\ntools: Bash, Read\n---\nGuide.',
+  });
+  const rules = { '*': 'deny', read: 'allow', glob: 'allow', grep: 'allow', frontier_frontier_open_page: 'allow', external_directory: 'deny' };
+  assert.deepEqual(config, {
+    model: 'opencode/deepseek-v4.1-flash-free',
+    small_model: 'opencode/deepseek-v4.1-flash-free',
+    permission: rules,
+    agent: { guide: { mode: 'primary', prompt: 'Guide.', model: 'opencode/deepseek-v4.1-flash-free', permission: rules } },
+    default_agent: 'guide',
+  });
+  assert.deepEqual(Object.keys(config.permission as object)[0], '*', 'the refusal comes first, so what follows lets through');
+  assert.deepEqual(launchConfig({ ...launchInput('/tmp'), options: { confined: true } }).permission, { '*': 'deny', read: 'allow', glob: 'allow', grep: 'allow', external_directory: 'deny' });
+  assert.ok(!JSON.stringify(config).includes('"ask"'));
+});
+
+test('a session without the personal setup starts OpenCode with none of the files it would read of the person', async () => {
+  const h = harness();
+  const runtime = createOpenCodeRuntime(h.context, h.machine);
+  await runtime.install();
+  h.machine.env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ username: 'the person' });
+  const spawned: { environment?: Record<string, string> }[] = [];
+  const spawnAgent = h.context.spawnAgent.bind(h.context);
+  h.context.spawnAgent = (options) => { spawned.push(options); return spawnAgent(options); };
+  const launched = (await runtime.launch(launchInput(h.home, { options: { withoutPersonalSetup: true } }))) as LaunchedAgent;
+  await launched.stop();
+  const environment = spawned[0]?.environment ?? {};
+  assert.equal(environment.OPENCODE_DISABLE_CLAUDE_CODE, '1');
+  assert.equal(environment.OPENCODE_DISABLE_PROJECT_CONFIG, '1');
+  assert.deepEqual(readdirSync(environment.XDG_CONFIG_HOME ?? 'missing'), []);
+  assert.equal(environment.OPENCODE_CONFIG_CONTENT, '{}', 'what the worker sets for OpenCode is the person\'s too');
+  const usual = (await runtime.launch(launchInput(h.home))) as LaunchedAgent;
+  await usual.stop();
+  assert.equal(spawned[1]?.environment?.XDG_CONFIG_HOME, undefined);
+});
+
 test('a plain model list without details still gives models', () => {
   assert.deepEqual(toRuntimeModels(parseModels('opencode/big-pickle\nanthropic/claude-x\n')), [
     { label: 'Big Pickle (opencode)', versions: [{ id: 'opencode/big-pickle', label: 'big-pickle' }] },
