@@ -29,6 +29,11 @@ const launchInput = (directory: string, extra: Partial<RuntimeLaunchInput> = {})
   ...extra,
 });
 
+const npmRuns = (h: ReturnType<typeof harness>): string[][] => {
+  const log = join(h.base, 'npm.json');
+  return existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as string[]) : [];
+};
+
 test('a worker without OpenCode reports it missing, install puts the pinned version in the private directory, and it is ready with its models', async () => {
   const h = harness();
   const runtime = createOpenCodeRuntime(h.context, h.machine);
@@ -36,7 +41,7 @@ test('a worker without OpenCode reports it missing, install puts the pinned vers
   assert.deepEqual(missing, { ready: false, missing: true, reason: 'OpenCode is not installed on this worker yet. It is installed automatically.' });
   h.machine.env.FAKE_NPM_LOG = join(h.base, 'npm.json');
   assert.equal(await runtime.install(), undefined);
-  const args = JSON.parse(readFileSync(join(h.base, 'npm.json'), 'utf8')) as string[];
+  const args = npmRuns(h)[0] ?? [];
   assert.deepEqual(args.slice(0, 3), ['install', '--prefix', join(h.base, 'private', 'agent')]);
   assert.equal(args[args.length - 1], `opencode-ai@${agentVersion}`);
   const probe = await eventually(async () => probeOf(await runtime.probe()), (answer) => (answer.models?.length ?? 0) > 0);
@@ -279,24 +284,75 @@ test('a confined session is refused everything but reading its own directory and
   assert.ok(!JSON.stringify(config).includes('"ask"'));
 });
 
-test('a session without the personal setup starts OpenCode with none of the files it would read of the person', async () => {
+test('a session without the personal setup starts OpenCode with none of the files it would read of the person, and with their sign-ins where they are', async () => {
   const h = harness();
   const runtime = createOpenCodeRuntime(h.context, h.machine);
   await runtime.install();
-  h.machine.env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ username: 'the person' });
-  const spawned: { environment?: Record<string, string> }[] = [];
-  const spawnAgent = h.context.spawnAgent.bind(h.context);
-  h.context.spawnAgent = (options) => { spawned.push(options); return spawnAgent(options); };
+  mkdirSync(join(h.home, '.opencode'), { recursive: true });
+  h.machine.env.OPENCODE_CONFIG_CONTENT = '{"username":"someone"}';
+  h.machine.env.FAKE_NPM_LOG = join(h.base, 'npm.json');
   const launched = (await runtime.launch(launchInput(h.home, { options: { withoutPersonalSetup: true } }))) as LaunchedAgent;
   await launched.stop();
-  const environment = spawned[0]?.environment ?? {};
-  assert.equal(environment.OPENCODE_DISABLE_CLAUDE_CODE, '1');
-  assert.equal(environment.OPENCODE_DISABLE_PROJECT_CONFIG, '1');
-  assert.deepEqual(readdirSync(environment.XDG_CONFIG_HOME ?? 'missing'), []);
-  assert.equal(environment.OPENCODE_CONFIG_CONTENT, '{}', 'what the worker sets for OpenCode is the person\'s too');
+  const environment = h.spawned[0]?.environment ?? {};
+  const empty = join(h.base, 'private', 'no-personal-setup');
+  const { OPENCODE_CONFIG_CONTENT: configuration, FROM_WORKER: _, ...set } = environment;
+  assert.deepEqual(set, {
+    OPENCODE_DISABLE_CLAUDE_CODE: '1', OPENCODE_DISABLE_PROJECT_CONFIG: '1',
+    HOME: empty, USERPROFILE: empty, XDG_CONFIG_HOME: empty,
+    XDG_DATA_HOME: join(h.home, '.local', 'share'), XDG_STATE_HOME: join(h.home, '.local', 'state'), XDG_CACHE_HOME: join(h.home, '.cache'),
+  });
+  assert.equal(configuration, '{}', 'what the worker sets for OpenCode is the person\'s too');
+  assert.deepEqual(readdirSync(empty), ['opencode']);
+  assert.deepEqual(readdirSync(join(empty, 'opencode')).sort(), ['.gitignore', 'node_modules', 'package-lock.json', 'package.json'], 'what OpenCode wants there, and nothing of the person');
+  assert.deepEqual(npmRuns(h).map((args) => args[2]).filter((prefix) => prefix?.startsWith(h.home)), [], 'a directory the session does not read is left alone');
   const usual = (await runtime.launch(launchInput(h.home))) as LaunchedAgent;
   await usual.stop();
-  assert.equal(spawned[1]?.environment?.XDG_CONFIG_HOME, undefined);
+  assert.equal(h.spawned[1]?.environment?.XDG_CONFIG_HOME, undefined);
+  assert.equal(h.spawned[1]?.environment?.HOME, undefined);
+});
+
+test('what OpenCode installs beside its configuration, stopping the conversation while it does, is installed ahead of it once', async () => {
+  const h = harness();
+  h.machine.env.FAKE_NPM_LOG = join(h.base, 'npm.json');
+  const runtime = createOpenCodeRuntime(h.context, h.machine);
+  await runtime.install();
+  await eventually(async () => probeOf(await runtime.probe()), (answer) => (answer.models?.length ?? 0) > 0);
+  const configuration = join(h.home, '.config', 'opencode');
+  const wanted = (prefix: string) => ['install', '--prefix', prefix, '--no-audit', '--no-fund', '--no-update-notifier', '--loglevel=error', '--ignore-scripts', `@opencode-ai/plugin@${agentVersion}`];
+  assert.deepEqual(npmRuns(h).slice(1), [wanted(configuration)]);
+  const repository = join(h.home, 'work');
+  for (const directory of [join(repository, '.git'), join(repository, '.opencode'), join(repository, 'deep', 'er'), join(h.home, '.opencode')]) mkdirSync(directory, { recursive: true });
+  writeFileSync(join(repository, '.opencode', '.gitignore'), 'theirs');
+  for (let time = 0; time < 2; time += 1) {
+    const launched = (await runtime.launch(launchInput(join(repository, 'deep', 'er')))) as LaunchedAgent;
+    await launched.stop();
+  }
+  assert.deepEqual(npmRuns(h).slice(2).map((args) => args[2]).sort(), [join(h.home, '.opencode'), join(repository, '.opencode')]);
+  assert.equal(readFileSync(join(repository, '.opencode', '.gitignore'), 'utf8'), 'theirs');
+  assert.match(readFileSync(join(configuration, '.gitignore'), 'utf8'), /^node_modules$/m);
+  writeFileSync(join(configuration, 'package.json'), JSON.stringify({ dependencies: { '@opencode-ai/plugin': agentVersion, 'theirs-as-well': '1' } }));
+  const launched = (await runtime.launch(launchInput(h.home))) as LaunchedAgent;
+  await launched.stop();
+  assert.equal(npmRuns(h).at(-1)?.[2], configuration, 'a package named there since is one OpenCode would install');
+});
+
+test('a session starts where what OpenCode wants could not be installed ahead of it, and the registry is not asked again for a while', async () => {
+  const h = harness();
+  const runtime = createOpenCodeRuntime(h.context, h.machine);
+  h.machine.env.FAKE_NPM_PLUGIN_FAIL = '1';
+  h.machine.env.FAKE_NPM_LOG = join(h.base, 'npm.json');
+  await runtime.install();
+  for (let time = 0; time < 2; time += 1) {
+    const launched = (await runtime.launch(launchInput(h.home))) as LaunchedAgent;
+    await launched.stop();
+  }
+  assert.equal(npmRuns(h).length, 2);
+  assert.equal(h.logs.filter(({ level, message }) => level === 'warn' && message.startsWith('The packages OpenCode wants')).length, 1);
+  h.advance(11 * 60_000);
+  delete h.machine.env.FAKE_NPM_PLUGIN_FAIL;
+  const launched = (await runtime.launch(launchInput(h.home))) as LaunchedAgent;
+  await launched.stop();
+  assert.equal(npmRuns(h).length, 3);
 });
 
 test('a plain model list without details still gives models', () => {

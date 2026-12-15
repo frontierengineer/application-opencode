@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import type { FieldValues, RuntimeLaunchInput } from '../../application';
 import { agentName, isEmptyDefinition, parseAgentDefinition } from './definition.ts';
 
@@ -70,9 +71,22 @@ export function permissionsOf(options: FieldValues): Record<string, Rule> | null
 
 // What keeps the person's own instructions, skills and OpenCode configuration
 // out of a session: OpenCode reads Claude Code's files and the directories above
-// its own unless told not to, and its configuration from XDG_CONFIG_HOME.
-export function withoutPersonalSetup(emptyDirectory: string): Record<string, string> {
-  return { OPENCODE_DISABLE_CLAUDE_CODE: '1', OPENCODE_DISABLE_PROJECT_CONFIG: '1', XDG_CONFIG_HOME: emptyDirectory };
+// its own unless told not to, its configuration from XDG_CONFIG_HOME, and more
+// of it from `.opencode` in the home directory. So its home is an empty
+// directory, and what it keeps for itself, the person's sign-ins and its
+// conversations among it, stays where it was. OpenCode 1.19.6 has no way to
+// leave out a plugin in a `.opencode` above the directory it runs in: that runs.
+export function withoutPersonalSetup(emptyDirectory: string, home: string, env: Record<string, string | undefined>): Record<string, string> {
+  return {
+    OPENCODE_DISABLE_CLAUDE_CODE: '1',
+    OPENCODE_DISABLE_PROJECT_CONFIG: '1',
+    HOME: emptyDirectory,
+    USERPROFILE: emptyDirectory,
+    XDG_CONFIG_HOME: emptyDirectory,
+    XDG_DATA_HOME: env.XDG_DATA_HOME || join(home, '.local', 'share'),
+    XDG_STATE_HOME: env.XDG_STATE_HOME || join(home, '.local', 'state'),
+    XDG_CACHE_HOME: env.XDG_CACHE_HOME || join(home, '.cache'),
+  };
 }
 
 export function launchConfig(input: RuntimeLaunchInput): Record<string, unknown> {

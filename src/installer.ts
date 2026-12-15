@@ -33,10 +33,10 @@ export function unreachedRegistry(output: string): Unreached | null {
 
 export type InstallOutcome = { ok: true } | { ok: false; reason: string; unreached?: Unreached };
 
-export async function npmInstall(machine: Machine, prefix: string, specification: string): Promise<InstallOutcome> {
+export async function npmInstall(machine: Machine, prefix: string, specification: string, options: { scripts?: boolean; timeoutMilliseconds?: number } = {}): Promise<InstallOutcome> {
   const npm = await locateNpm(machine);
   if (!npm) return { ok: false, reason: 'npm is not on this worker' };
-  const ran = await run(machine, npm, ['install', '--prefix', prefix, '--no-audit', '--no-fund', '--no-update-notifier', '--loglevel=error', specification], { cwd: machine.env.HOME, timeoutMilliseconds: installTimeoutMilliseconds });
+  const ran = await run(machine, npm, ['install', '--prefix', prefix, '--no-audit', '--no-fund', '--no-update-notifier', '--loglevel=error', ...(options.scripts === false ? ['--ignore-scripts'] : []), specification], { cwd: machine.env.HOME, timeoutMilliseconds: options.timeoutMilliseconds ?? installTimeoutMilliseconds });
   if (ran.error) return { ok: false, reason: ran.error };
   if (ran.code !== 0) {
     const output = ran.stderr || ran.stdout;

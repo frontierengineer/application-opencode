@@ -12,7 +12,7 @@
       "options": [
         { "type": "text", "key": "frontierTools", "label": "Frontier tools", "description": "The only Frontier tools the agent is given, by name, separated by commas, such as open_page, call_method. Left empty, it is given all of them, or none when it is confined." },
         { "type": "boolean", "key": "confined", "label": "Confined to its directory", "description": "The agent gets no shell, no edits and no web, reads only files in the directory it runs in, and has only the Frontier tools named.", "default": false },
-        { "type": "boolean", "key": "withoutPersonalSetup", "label": "Leave out your own setup", "description": "The agent is not given your own instructions, skills or OpenCode configuration.", "default": false }
+        { "type": "boolean", "key": "withoutPersonalSetup", "label": "Leave out your own setup", "description": "The agent is not given your own instructions, skills or OpenCode configuration, and its home folder is an empty one.", "default": false }
       ]
     }
   }

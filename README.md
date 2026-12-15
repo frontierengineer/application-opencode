@@ -58,9 +58,19 @@ Application starting one passes as `runtimeOptions`:
   and on the agent itself, so the person's configuration does not undo them.
 - `withoutPersonalSetup` leaves out the person's own instructions, skills and
   OpenCode configuration, which OpenCode otherwise sends with the first prompt.
+  OpenCode's home directory is then an empty one, for the commands it runs too,
+  and its sign-ins and conversations stay where they are. A plugin in a
+  `.opencode` above the directory the session runs in still runs, since
+  OpenCode has no way to leave it out.
 
 OpenCode's free models refuse an OpenCode whose own tools are taken away
 altogether, so a confined session keeps the ones that read.
+
+OpenCode installs a package beside each configuration it reads, the first time
+it reads it, and answers nobody while it does, which takes minutes on a new
+computer. The Runtime installs the same with npm first, in seconds: for the
+person's configuration as it lists the models, and for a repository's
+`.opencode` as a session starts there.
 
 Every process the Runtime runs has a deadline, so a probe always answers:
 `opencode --version` is given 15 seconds and `opencode models` 60.
@@ -77,6 +87,7 @@ appearance.
 | `contributions.json` | The Application as data: its runtime and configuration view. |
 | `worker.ts`, `src/runtime.ts` | The runtime: probe, install and launch. |
 | `src/config.ts` | The session's model, variant, agent definition and limits as OpenCode config. |
+| `src/dependencies.ts` | What OpenCode would install beside each configuration it reads, installed ahead of it. |
 | `src/models.ts` | Reading `opencode models` into the interface's models. |
 | `src/definition.ts` | Reading an agent definition's front matter. |
 | `src/installer.ts`, `src/machine.ts`, `src/version.ts` | Finding npm, running installs once at a time and naming a registry that cannot be reached, running processes with a deadline, and judging the version of an OpenCode the person installed. |

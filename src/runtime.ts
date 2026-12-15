@@ -12,6 +12,7 @@ import type {
   Unavailable,
 } from '../../application';
 import { launchConfig, merge, withoutPersonalSetup } from './config.ts';
+import { Dependencies, configurationDirectory, directoriesReadBy } from './dependencies.ts';
 import { type InstallOutcome, Installer, npmInstall } from './installer.ts';
 import { clearLocksLeftBy } from './locks.ts';
 import { type Command, type Machine, type Ran, firstExecutable, homeOf, lastLines, nodeAware, realMachine, run, which } from './machine.ts';
@@ -53,6 +54,7 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
   const prefix = join(context.directories.private, 'agent');
   const cachePath = join(context.directories.private, 'models.json');
   const installer = new Installer(machine);
+  const dependencies = new Dependencies(machine, (directory, reason) => void context.logger.warn('The packages OpenCode wants beside its configuration were not installed ahead of it, so it may be slow to answer at first', { directory, reason }));
   const versions = new Map<string, { mtime: number; version: string | null; problem: string | null }>();
   let cache: ModelCache | null | undefined;
   let refreshing: Promise<void> | null = null;
@@ -133,11 +135,12 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
     return ran;
   }
 
-  function refreshModels(binary: Binary, key: string, force = false): Promise<void> {
+  function refreshModels(binary: Binary, version: string | null, key: string, force = false): Promise<void> {
     if (refreshing) return refreshing;
     if (!force && machine.now() - refreshFailedAt < retryRefreshAfterMilliseconds) return Promise.resolve();
     refreshing = (async () => {
       try {
+        await dependencies.settle([configurationDirectory(machine)], version ?? agentVersion);
         let ran = await listModels(binary, ['models', '--verbose']);
         if (ran.code !== 0) ran = await listModels(binary, ['models']);
         if (ran.code !== 0) throw new Error(ran.error ?? (lastLines(ran.stderr) || `exit code ${ran.code}`));
@@ -160,7 +163,7 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
     const key = `${version ?? 'unknown'}:${await authStamp()}`;
     const stored = await loadCache();
     const fresh = stored !== null && stored.key === key;
-    if (!fresh || machine.now() - (stored?.at ?? 0) > refreshAfterMilliseconds) void refreshModels(binary, key);
+    if (!fresh || machine.now() - (stored?.at ?? 0) > refreshAfterMilliseconds) void refreshModels(binary, version, key);
     return stored ? stored.models : [];
   }
 
@@ -204,7 +207,7 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
     const binary = await locate();
     if (binary) {
       const checked = await check(binary);
-      void refreshModels(binary, `${checked.version ?? 'unknown'}:${await authStamp()}`, true);
+      void refreshModels(binary, checked.version, `${checked.version ?? 'unknown'}:${await authStamp()}`, true);
     }
   }
 
@@ -221,7 +224,7 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
       } catch (error) {
         return failure(t('launch.no_empty_setup', { reason: error instanceof Error ? error.message : String(error) }), true);
       }
-      Object.assign(environment, withoutPersonalSetup(empty));
+      Object.assign(environment, withoutPersonalSetup(empty, homeOf(machine), { ...machine.env, ...input.environment }));
     }
     const existing = impersonal ? undefined : input.environment.OPENCODE_CONFIG_CONTENT ?? machine.env.OPENCODE_CONFIG_CONTENT;
     if (existing) {
@@ -232,6 +235,7 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
       }
     }
     if (impersonal || Object.keys(config as Record<string, unknown>).length > 0) environment.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
+    await dependencies.settle(directoriesReadBy(machine, environment, input.directory), (await check(binary)).version ?? agentVersion);
     const spawned = await context.spawnAgent({
       command: binary.command.command,
       args: [...binary.command.args, 'acp'],

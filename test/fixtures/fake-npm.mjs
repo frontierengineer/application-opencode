@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,7 +18,18 @@ const specification = args[args.length - 1];
 const at = specification.lastIndexOf('@');
 const name = specification.slice(0, at);
 const version = specification.slice(at + 1);
-if (process.env.FAKE_NPM_LOG) writeFileSync(process.env.FAKE_NPM_LOG, JSON.stringify(args));
+if (process.env.FAKE_NPM_LOG) appendFileSync(process.env.FAKE_NPM_LOG, `${JSON.stringify(args)}\n`);
+if (name === '@opencode-ai/plugin') {
+  if (process.env.FAKE_NPM_PLUGIN_FAIL) {
+    process.stderr.write(failures.network);
+    process.exit(1);
+  }
+  mkdirSync(join(prefix, 'node_modules', name), { recursive: true });
+  const manifest = { dependencies: { [name]: version } };
+  writeFileSync(join(prefix, 'package.json'), JSON.stringify(manifest));
+  writeFileSync(join(prefix, 'package-lock.json'), JSON.stringify({ packages: { '': manifest } }));
+  process.exit(0);
+}
 const pkg = join(prefix, 'node_modules', name);
 mkdirSync(join(pkg, 'bin'), { recursive: true });
 writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name, version, bin: { opencode: 'bin/opencode' } }));
