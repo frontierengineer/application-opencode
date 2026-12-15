@@ -53,9 +53,9 @@ Application starting one passes as `runtimeOptions`:
   `open_page, call_method`. A tool a later Frontier adds is left out.
 - `confined` gives the agent no shell, no edits, no web and no Frontier tool that
   `frontierTools` does not name, and lets it read only files in the directory it
-  runs in, which sessions with no workspace share. Its title is asked of its own model. These
-  are OpenCode's own permissions, set to refuse and never to ask, at the top
-  and on the agent itself, so the person's configuration does not undo them.
+  runs in. Its title is asked of its own model. These are OpenCode's own
+  permissions, set to refuse and never to ask, at the top and on the agent
+  itself, so the person's configuration does not undo them.
 - `withoutPersonalSetup` leaves out the person's own instructions, skills and
   OpenCode configuration, which OpenCode otherwise sends with the first prompt.
   OpenCode's home directory is then an empty one, for the commands it runs too,
