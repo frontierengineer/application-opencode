@@ -288,6 +288,7 @@ test('a session without the personal setup starts OpenCode with none of the file
   const h = harness();
   const runtime = createOpenCodeRuntime(h.context, h.machine);
   await runtime.install();
+  await eventually(async () => probeOf(await runtime.probe()), (answer) => (answer.models?.length ?? 0) > 0);
   mkdirSync(join(h.home, '.opencode'), { recursive: true });
   h.machine.env.OPENCODE_CONFIG_CONTENT = '{"username":"someone"}';
   h.machine.env.FAKE_NPM_LOG = join(h.base, 'npm.json');
