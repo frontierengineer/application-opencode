@@ -193,7 +193,7 @@ test('launch runs opencode acp in the session directory with the model, variant 
   const h = harness();
   const runtime = createOpenCodeRuntime(h.context, h.machine);
   await runtime.install();
-  const directory = join(h.base, 'workspace');
+  const directory = join(h.base, 'session');
   mkdirSync(directory);
   const launched = await runtime.launch(launchInput(directory, {
     model: { modelId: 'anthropic/claude-opus-5-5', settings: { variant: 'high' } },
