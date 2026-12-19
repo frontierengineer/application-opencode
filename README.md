@@ -42,8 +42,9 @@ where a list both set keeps the entries of each:
 
 - The model becomes `model`.
 - An agent definition becomes a primary agent, set as `default_agent`, with its
-  description, its instructions as `prompt`, and its tools as an allow list or
-  its disallowed tools as a deny list.
+  description, its instructions as `prompt`, its tools as the only ones it may
+  use and its disallowed tools refused. Of the tools it may use, each asks
+  unless it reads, as below.
 - A variant is set on that agent, or on the `build` agent when there is no
   definition.
 - The Skills become `skills.paths`, each Skill's folder as Frontier wrote it on
@@ -55,6 +56,36 @@ where a list both set keeps the entries of each:
   `opencode.json` sets is not read in a Frontier session; the `skills` folders
   beside their configuration still are.
 
+OpenCode has no modes of its own that ask more or less, so `contributions.json`
+ties none (`permissionModes`), and Frontier offers *Ask for approval* and
+*Allow everything*. OpenCode is launched asking, so that whoever
+answers its requests decides: Frontier at once under *Allow everything*, the
+person under *Ask for approval*.
+
+- The agents a person picks, `build`, `plan` and the definition's, ask before
+  every edit, command, web fetch or search, subagent and MCP tool, Frontier's
+  included, and before touching a file outside the session's directory.
+  Reading and searching files, the todo list and loading a Skill ask nothing,
+  and reading a file of secrets such as `.env` asks, as OpenCode itself has it.
+- `plan` keeps OpenCode's own refusals: it edits nothing and starts no
+  `general` subagent.
+- A subagent is not asked about. OpenCode 1.19.6 passes on over ACP only the
+  requests of the session Frontier opened, and leaves a subagent's request
+  unanswered (`src/acp/permission.ts`), so a subagent that asked would wait
+  until its Turn is canceled. OpenCode's own subagents, `general` and
+  `explore`, therefore keep OpenCode's own rules and ask nothing new.
+- So under *Ask for approval*, a subagent acts unasked. The person is asked
+  once, when its agent asks to start it. Once they allow that, the subagent
+  edits, runs commands, fetches and uses MCP tools without asking them, as far
+  as OpenCode's own rules for it go.
+- The few requests OpenCode's own rules make of a subagent wait until the Turn
+  is canceled, under every permission mode. They are reading outside the
+  session's directory, reading a `.env` file in `general`, and a repeated
+  identical tool call.
+- The rules are set on each of those agents, which OpenCode reads after its own
+  for them. The person's own configuration is read first: where it sets `"*"`
+  on one of those agents, the rules it sets after that still hold.
+
 A session may be given less than everything, by the Runtime's options, which an
 Application starting one passes as `runtimeOptions`:
 
@@ -63,9 +94,10 @@ Application starting one passes as `runtimeOptions`:
 - `confined` gives the agent no shell, no edits, no web, no Skills and no
   Frontier tool that `frontierTools` does not name, and lets it read only
   files in the directory it runs in. Its title is asked of its own model.
-  These are OpenCode's own permissions, set to refuse and never to ask, at the
-  top and on the agent itself, so the person's configuration does not undo
-  them.
+  These are OpenCode's own permissions, set to refuse at the top and on each
+  agent a person picks, so the person's configuration does not undo them. Those
+  agents ask before each Frontier tool named; OpenCode's subagents, which cannot
+  ask, use them unasked. An agent definition's tools do not apply.
 - `withoutPersonalSetup` leaves out the person's own OpenCode instructions,
   skills and configuration, which OpenCode otherwise sends with the first
   prompt. OpenCode's home directory is then an empty one, for the commands it
@@ -97,7 +129,7 @@ appearance.
 | --- | --- |
 | `contributions.json` | The Application as data: its runtime and configuration view. |
 | `worker.ts`, `src/runtime.ts` | The runtime: probe, install and launch. |
-| `src/config.ts` | The session's model, variant, agent definition and limits as OpenCode config. |
+| `src/config.ts` | The session's model, variant, agent definition, limits and what its agents ask, as OpenCode config. |
 | `src/dependencies.ts` | What OpenCode would install beside each configuration it reads, installed ahead of it. |
 | `src/models.ts` | Reading `opencode models` into the interface's models. |
 | `src/definition.ts` | Reading an agent definition's front matter. |

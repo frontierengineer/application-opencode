@@ -234,7 +234,7 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
         void context.logger.warn('OPENCODE_CONFIG_CONTENT on this worker is not JSON, so it was replaced for this session');
       }
     }
-    if (impersonal || Object.keys(config as Record<string, unknown>).length > 0) environment.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
+    environment.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
     await dependencies.settle(directoriesReadBy(machine, environment, input.directory), (await check(binary)).version ?? agentVersion);
     const spawned = await context.spawnAgent({
       command: binary.command.command,

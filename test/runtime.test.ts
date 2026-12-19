@@ -29,6 +29,22 @@ const launchInput = (directory: string, extra: Partial<RuntimeLaunchInput> = {})
   ...extra,
 });
 
+// What the agents a person picks, build and plan, are given when nothing
+// narrows them: every edit, command, fetch and MCP tool asks, and reading does
+// not. Plan keeps its own refusals.
+const asking = {
+  '*': 'ask',
+  read: { '*': 'allow', '*.env': 'ask', '*.env.*': 'ask', '*.env.example': 'allow' },
+  glob: 'allow',
+  grep: 'allow',
+  list: 'allow',
+  todoread: 'allow',
+  todowrite: 'allow',
+  skill: 'allow',
+};
+const planRefusals = { edit: 'deny', task: { general: 'deny' } };
+const picked = { build: { permission: asking }, plan: { permission: { ...asking, ...planRefusals } } };
+
 const npmRuns = (h: ReturnType<typeof harness>): string[][] => {
   const log = join(h.base, 'npm.json');
   return existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as string[]) : [];
@@ -189,7 +205,7 @@ test("the npm beside the worker's Node is used before the PATH's, and the PATH's
   assert.match(failureOf(await createOpenCodeRuntime(elsewhere.context, elsewhere.machine).install()).message, /the PATH's npm was run/);
 });
 
-test('launch runs opencode acp in the session directory with the model, variant and agent definition as config', async () => {
+test('launch runs opencode acp in the session directory with the model, variant and agent definition as config', async (t) => {
   const h = harness();
   const runtime = createOpenCodeRuntime(h.context, h.machine);
   await runtime.install();
@@ -200,6 +216,7 @@ test('launch runs opencode acp in the session directory with the model, variant 
     agentDefinition: '---\nname: Reviewer\ndescription: Reviews code\ntools: Read, Grep, LS\n---\nReview carefully.\n',
   }));
   assert.ok(launched && 'stream' in launched);
+  t.after(() => launched.stop());
   assert.equal(h.spawned[0]?.cwd, directory);
   const [, created] = await request(launched, [
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1 } },
@@ -213,43 +230,43 @@ test('launch runs opencode acp in the session directory with the model, variant 
         mode: 'primary',
         description: 'Reviews code',
         prompt: 'Review carefully.',
-        tools: { '*': false, read: true, grep: true, list: true },
+        permission: { '*': 'deny', read: asking.read, grep: 'allow', list: 'allow' },
         model: 'anthropic/claude-opus-5-5',
         variant: 'high',
       },
+      ...picked,
     },
     default_agent: 'reviewer',
   });
   assert.equal(meta.cwd, directory);
   assert.equal(meta.fromWorker, 'yes');
-  await launched.stop();
 });
 
-test('launch merges over a config the worker already sets, and is refused while OpenCode is missing', async () => {
+test('launch merges over a config the worker already sets, and is refused while OpenCode is missing', async (t) => {
   const h = harness();
   const runtime = createOpenCodeRuntime(h.context, h.machine);
   assert.equal(failureOf(await runtime.launch(launchInput(h.home))).message, 'OpenCode is not installed on this worker yet. It is installed automatically, then the session starts.');
   await runtime.install();
   h.machine.env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ provider: { ollama: { name: 'Ollama' } }, model: 'ollama/llama' });
   const launched = (await runtime.launch(launchInput(h.home, { model: { modelId: 'opencode/big-pickle', settings: {} } }))) as LaunchedAgent;
+  t.after(() => launched.stop());
   const [, created] = await request(launched, [
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1 } },
     { jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd: h.home, mcpServers: [] } },
   ]);
-  assert.deepEqual(JSON.parse((created?.result as { _meta: { config: string } })._meta.config), { provider: { ollama: { name: 'Ollama' } }, model: 'opencode/big-pickle' });
-  await launched.stop();
+  assert.deepEqual(JSON.parse((created?.result as { _meta: { config: string } })._meta.config), { provider: { ollama: { name: 'Ollama' } }, model: 'opencode/big-pickle', agent: picked });
 });
 
-test('the launch config is empty for the default definition, and a variant alone sets the build agent', () => {
+test('the default definition gives OpenCode only the rules of the agents a person picks, and a variant sets the build agent', () => {
   const base = launchInput('/tmp');
-  assert.deepEqual(launchConfig(base), {});
+  assert.deepEqual(launchConfig(base), { agent: picked });
   assert.deepEqual(launchConfig({ ...base, model: { modelId: 'opencode/big-pickle', settings: { variant: 'low' } } }), {
     model: 'opencode/big-pickle',
-    agent: { build: { model: 'opencode/big-pickle', variant: 'low' } },
+    agent: { ...picked, build: { model: 'opencode/big-pickle', variant: 'low', permission: asking } },
   });
   assert.deepEqual(launchConfig({ ...base, agentDefinition: '---\ndisallowed-tools: Bash, WebFetch\nmodel: anthropic/claude-sonnet-5\n---\n' }), {
     model: 'anthropic/claude-sonnet-5',
-    agent: { 'frontier-session': { mode: 'primary', tools: { bash: false, webfetch: false }, model: 'anthropic/claude-sonnet-5' } },
+    agent: { 'frontier-session': { mode: 'primary', permission: { ...asking, bash: 'deny', webfetch: 'deny' }, model: 'anthropic/claude-sonnet-5' }, ...picked },
     default_agent: 'frontier-session',
   });
 });
@@ -259,10 +276,10 @@ test("the launch config hands OpenCode every Skill's folder as a skill path, ali
     { name: 'pdf', description: 'Reads PDFs', directory: '/skills/pdf-1' },
     { name: 'review', description: 'Reviews changes', directory: '/skills/review-1' },
   ];
-  const paths = { skills: { paths: ['/skills/pdf-1', '/skills/review-1'] } };
+  const paths = { skills: { paths: ['/skills/pdf-1', '/skills/review-1'] }, agent: picked };
   assert.deepEqual(launchConfig({ ...launchInput('/tmp'), skills }), paths);
   assert.deepEqual(launchConfig({ ...launchInput('/tmp'), options: { withoutPersonalSetup: true }, skills }), paths);
-  assert.deepEqual(launchConfig({ ...launchInput('/tmp'), skills: [] }), {});
+  assert.deepEqual(launchConfig({ ...launchInput('/tmp'), skills: [] }), { agent: picked });
   assert.equal(launchConfig({ ...launchInput('/tmp'), options: { confined: true }, skills }).skills, undefined);
 });
 
@@ -287,26 +304,27 @@ test('a launch hands OpenCode the Skills beside the skill paths the worker sets,
     const config = (created?.result as { _meta: { config: string | null } })._meta.config;
     return config === null ? null : JSON.parse(config);
   };
-  assert.deepEqual(await configOf(launchInput(h.home, { skills })), { skills: { paths } });
+  assert.deepEqual(await configOf(launchInput(h.home, { skills })), { skills: { paths }, agent: picked });
   h.machine.env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ skills: { paths: ['/theirs', paths[0]] }, model: 'ollama/llama' });
-  assert.deepEqual(await configOf(launchInput(h.home, { skills })), { skills: { paths: ['/theirs', ...paths] }, model: 'ollama/llama' });
-  assert.deepEqual(await configOf(launchInput(h.home, { skills, options: { withoutPersonalSetup: true } })), { skills: { paths } });
+  assert.deepEqual(await configOf(launchInput(h.home, { skills })), { skills: { paths: ['/theirs', ...paths] }, model: 'ollama/llama', agent: picked });
+  assert.deepEqual(await configOf(launchInput(h.home, { skills, options: { withoutPersonalSetup: true } })), { skills: { paths }, agent: picked });
   delete h.machine.env.OPENCODE_CONFIG_CONTENT;
-  assert.equal(await configOf(launchInput(h.home)), null);
+  assert.deepEqual(await configOf(launchInput(h.home)), { agent: picked });
   for (const skill of skills) assert.deepEqual(readdirSync(skill.directory), ['SKILL.md'], "the Skill's folder is left as it was");
 });
 
-test('frontierTools gives the agent only the Frontier tools named, whatever Frontier adds later', () => {
+test('frontierTools gives the agent only the Frontier tools named, whatever Frontier adds later, and in the agents a person picks they ask', () => {
   const rules = { 'frontier_*': 'deny', frontier_frontier_open_page: 'allow', frontier_frontier_call_method: 'allow' };
+  const asked = { ...asking, 'frontier_*': 'deny', frontier_frontier_open_page: 'ask', frontier_frontier_call_method: 'ask' };
   assert.deepEqual(launchConfig({ ...launchInput('/tmp'), options: { frontierTools: 'open_page, frontier.call_method' } }), {
     permission: rules,
-    agent: { build: { permission: rules } },
+    agent: { build: { permission: asked }, plan: { permission: { ...asked, ...planRefusals } } },
   });
-  assert.deepEqual(launchConfig({ ...launchInput('/tmp'), options: { frontierTools: ' ', confined: false, withoutPersonalSetup: false } }), {});
+  assert.deepEqual(launchConfig({ ...launchInput('/tmp'), options: { frontierTools: ' ', confined: false, withoutPersonalSetup: false } }), { agent: picked });
   assert.equal(Object.keys(rules)[0], 'frontier_*');
 });
 
-test('a confined session is refused everything but reading its own directory and the Frontier tools named, and nothing is ever asked', () => {
+test('a confined session is refused everything but reading its own directory and the Frontier tools named, which alone ask, in the agents a person picks', () => {
   const config = launchConfig({
     ...launchInput('/tmp'),
     options: { frontierTools: 'open_page', confined: true },
@@ -314,16 +332,22 @@ test('a confined session is refused everything but reading its own directory and
     agentDefinition: '---\nname: guide\ntools: Bash, Read\n---\nGuide.',
   });
   const rules = { '*': 'deny', read: 'allow', glob: 'allow', grep: 'allow', frontier_frontier_open_page: 'allow', external_directory: 'deny' };
+  const asked = { ...rules, frontier_frontier_open_page: 'ask' };
   assert.deepEqual(config, {
     model: 'opencode/deepseek-v4.1-flash-free',
     small_model: 'opencode/deepseek-v4.1-flash-free',
     permission: rules,
-    agent: { guide: { mode: 'primary', prompt: 'Guide.', model: 'opencode/deepseek-v4.1-flash-free', permission: rules } },
+    agent: {
+      guide: { mode: 'primary', prompt: 'Guide.', model: 'opencode/deepseek-v4.1-flash-free', permission: asked },
+      build: { permission: asked },
+      plan: { permission: asked },
+    },
     default_agent: 'guide',
   });
   assert.deepEqual(Object.keys(config.permission as object)[0], '*', 'the refusal comes first, so what follows lets through');
-  assert.deepEqual(launchConfig({ ...launchInput('/tmp'), options: { confined: true } }).permission, { '*': 'deny', read: 'allow', glob: 'allow', grep: 'allow', external_directory: 'deny' });
-  assert.ok(!JSON.stringify(config).includes('"ask"'));
+  const alone = launchConfig({ ...launchInput('/tmp'), options: { confined: true } });
+  assert.deepEqual(alone.permission, { '*': 'deny', read: 'allow', glob: 'allow', grep: 'allow', external_directory: 'deny' });
+  assert.ok(!JSON.stringify(alone).includes('"ask"'), 'with no Frontier tool named, nothing asks');
 });
 
 test('a session without the personal setup starts OpenCode with none of the files it would read of the person, and with their sign-ins where they are', async () => {
@@ -344,7 +368,7 @@ test('a session without the personal setup starts OpenCode with none of the file
     HOME: empty, USERPROFILE: empty, XDG_CONFIG_HOME: empty,
     XDG_DATA_HOME: join(h.home, '.local', 'share'), XDG_STATE_HOME: join(h.home, '.local', 'state'), XDG_CACHE_HOME: join(h.home, '.cache'),
   });
-  assert.equal(configuration, '{}', 'what the worker sets for OpenCode is the person\'s too');
+  assert.deepEqual(JSON.parse(configuration ?? ''), { agent: picked }, 'what the worker sets for OpenCode is the person\'s too');
   assert.deepEqual(readdirSync(empty), ['opencode']);
   assert.deepEqual(readdirSync(join(empty, 'opencode')).sort(), ['.gitignore', 'node_modules', 'package-lock.json', 'package.json'], 'what OpenCode wants there, and nothing of the person');
   assert.deepEqual(npmRuns(h).map((args) => args[2]).filter((prefix) => prefix?.startsWith(h.home)), [], 'a directory the session does not read is left alone');

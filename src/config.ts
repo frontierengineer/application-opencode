@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { FieldValues, RuntimeLaunchInput } from '../../application';
-import { agentName, isEmptyDefinition, parseAgentDefinition } from './definition.ts';
+import { type AgentDefinition, agentName, isEmptyDefinition, parseAgentDefinition } from './definition.ts';
 
 const toolNames: Record<string, string> = {
   read: 'read',
@@ -24,6 +24,13 @@ const toolNames: Record<string, string> = {
 export function openCodeTool(name: string): string {
   const key = name.trim().toLowerCase();
   return toolNames[key] ?? key;
+}
+
+// The permission OpenCode asks for a tool: every tool that writes files asks
+// for `edit`.
+function permissionOf(name: string): string {
+  const tool = openCodeTool(name);
+  return tool === 'write' || tool === 'patch' || tool === 'apply_patch' ? 'edit' : tool;
 }
 
 function plain(value: unknown): value is Record<string, unknown> {
@@ -55,20 +62,58 @@ function namedFrontierTools(options: FieldValues): string[] | null {
   return value.trim() === '' ? null : names;
 }
 
-type Rule = 'allow' | 'deny';
+type Action = 'allow' | 'ask' | 'deny';
+type Rules = Record<string, Action | Record<string, Action>>;
 
 // OpenCode takes the last rule that matches, so what is refused comes first and
-// what is let through after it. Nothing is ever `ask`: Frontier answers yes to
-// every ask, so an ask would be an allow. A confined session gets no Frontier
-// tool it does not name, since some of them run commands themselves.
-export function permissionsOf(options: FieldValues): Record<string, Rule> | null {
+// what is let through after it. A confined session gets no Frontier tool it
+// does not name, since some of them run commands themselves; the ones named
+// get `through`.
+function limitsOf(options: FieldValues, through: Action): Rules | null {
   const named = namedFrontierTools(options);
   const confined = options.confined === true;
   if (!confined && named === null) return null;
-  const rules: Record<string, Rule> = confined ? { '*': 'deny' } : { 'frontier_*': 'deny' };
+  const rules: Rules = confined ? { '*': 'deny' } : { 'frontier_*': 'deny' };
   if (confined) for (const tool of readingTools) rules[tool] = 'allow';
-  for (const name of named ?? []) rules[frontierTool(name)] = 'allow';
+  for (const name of named ?? []) rules[frontierTool(name)] = through;
   if (confined) rules.external_directory = 'deny';
+  return rules;
+}
+
+// What reads, which nobody is asked about; a file of secrets OpenCode itself
+// reads only once asked.
+const reading: Rules = {
+  read: { '*': 'allow', '*.env': 'ask', '*.env.*': 'ask', '*.env.example': 'allow' },
+  glob: 'allow',
+  grep: 'allow',
+  list: 'allow',
+  todoread: 'allow',
+  todowrite: 'allow',
+  skill: 'allow',
+};
+
+// The agents a person picks ask before every edit, command, fetch and MCP tool,
+// so that whoever answers OpenCode's requests decides: Frontier at once under
+// the Permission Mode `allow`, the person under `ask`. A confined session's
+// agents are refused those anyway, and ask only before the Frontier tools named.
+function askingOf(options: FieldValues): Rules {
+  const limits = limitsOf(options, 'ask');
+  return options.confined === true && limits ? limits : { '*': 'ask', ...reading, ...limits };
+}
+
+// An agent definition's tools bound its agent: those it lists are all it may
+// use, each asking unless it reads, and those it refuses are refused. A
+// confined session is bound by its own limits alone.
+function definedOf(definition: AgentDefinition, options: FieldValues): Rules {
+  if (options.confined === true || definition.tools === null) {
+    const rules = askingOf(options);
+    if (options.confined !== true) for (const tool of definition.disallowedTools ?? []) rules[permissionOf(tool)] = 'deny';
+    return rules;
+  }
+  const rules: Rules = { '*': 'deny' };
+  for (const tool of definition.tools) rules[permissionOf(tool)] = reading[permissionOf(tool)] ?? 'ask';
+  for (const name of namedFrontierTools(options) ?? []) rules[frontierTool(name)] = 'ask';
+  for (const tool of definition.disallowedTools ?? []) rules[permissionOf(tool)] = 'deny';
   return rules;
 }
 
@@ -94,7 +139,11 @@ export function withoutPersonalSetup(emptyDirectory: string, home: string, env: 
 
 export function launchConfig(input: RuntimeLaunchInput): Record<string, unknown> {
   const config: Record<string, unknown> = {};
-  const permission = permissionsOf(input.options);
+  // Every agent is held to the session's limits, OpenCode's own subagents
+  // included, and within them nothing new asks: OpenCode's ACP passes on only
+  // the requests of the session Frontier opened, so a subagent's request would
+  // wait unanswered. A subagent starts only once its agent's `task` is answered.
+  const permission = limitsOf(input.options, 'allow');
   const definition = parseAgentDefinition(input.agentDefinition);
   const variant = typeof input.model?.settings.variant === 'string' && input.model.settings.variant !== '' ? input.model.settings.variant : null;
   const model = input.model?.modelId ?? (definition.model && definition.model !== 'inherit' ? definition.model : null);
@@ -108,37 +157,25 @@ export function launchConfig(input: RuntimeLaunchInput): Record<string, unknown>
   // and a Skill lives outside it.
   const skills = [...new Set((input.skills ?? []).map((skill) => skill.directory))];
   if (skills.length > 0 && input.options.confined !== true) config.skills = { paths: skills };
-  const agent: Record<string, unknown> = {};
+  // The agents a person picks: build, plan and the definition's. OpenCode reads
+  // an agent's own rules after its defaults for it and after `permission`.
+  const asking = askingOf(input.options);
+  const agents: Record<string, Record<string, unknown>> = { build: { permission: asking }, plan: { permission: asking } };
+  let primary = 'build';
   if (!isEmptyDefinition(definition)) {
-    agent.mode = 'primary';
+    primary = agentName(definition);
+    const agent: Record<string, unknown> = { mode: 'primary' };
     if (definition.description) agent.description = definition.description;
     if (definition.body !== '') agent.prompt = definition.body;
-    const tools: Record<string, boolean> = {};
-    if (definition.tools) {
-      tools['*'] = false;
-      for (const tool of definition.tools) tools[openCodeTool(tool)] = true;
-    }
-    for (const tool of definition.disallowedTools ?? []) tools[openCodeTool(tool)] = false;
-    if (Object.keys(tools).length > 0) agent.tools = tools;
+    agent.permission = definedOf(definition, input.options);
+    if (model) agent.model = model;
+    agents[primary] = agent;
+    config.default_agent = primary;
   }
-  if (model && variant) {
-    agent.model = model;
-    agent.variant = variant;
-  } else if (model && Object.keys(agent).length > 0) {
-    agent.model = model;
-  }
-  // On the agent as well, since a rule the person's own configuration sets on it
-  // would be read after the ones above and undo them.
-  if (permission) agent.permission = permission;
-  if (input.options.confined === true) delete agent.tools;
-  if (Object.keys(agent).length > 0) {
-    if (isEmptyDefinition(definition)) {
-      config.agent = { build: agent };
-    } else {
-      const name = agentName(definition);
-      config.agent = { [name]: agent };
-      config.default_agent = name;
-    }
-  }
+  if (model && variant) Object.assign(agents[primary]!, { model, variant });
+  // What plan refuses of its own, which an ask read after it would undo: it
+  // edits nothing and starts no general subagent, which would.
+  if (input.options.confined !== true) agents.plan!.permission = { ...(agents.plan!.permission as Rules), edit: 'deny', task: { general: 'deny' } };
+  config.agent = agents;
   return config;
 }
