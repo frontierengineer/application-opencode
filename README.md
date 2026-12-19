@@ -36,8 +36,9 @@ On every worker, the worker bundle:
 - **Launches** one agent per session with `spawnAgent`, running `opencode acp`
   in the session's directory and speaking version 1 of the Agent Client Protocol.
 
-The session's model, its variant and the agent definition reach OpenCode as
-`OPENCODE_CONFIG_CONTENT`, merged over any the worker already sets:
+The session's model, its variant, the agent definition and its Skills reach
+OpenCode as `OPENCODE_CONFIG_CONTENT`, merged over any the worker already sets,
+where a list both set keeps the entries of each:
 
 - The model becomes `model`.
 - An agent definition becomes a primary agent, set as `default_agent`, with its
@@ -45,23 +46,33 @@ The session's model, its variant and the agent definition reach OpenCode as
   its disallowed tools as a deny list.
 - A variant is set on that agent, or on the `build` agent when there is no
   definition.
+- The Skills become `skills.paths`, each Skill's folder as Frontier wrote it on
+  the worker. OpenCode reads every `SKILL.md` under them, knows each Skill by
+  the name its `SKILL.md` gives, and changes nothing there.
+  `withoutPersonalSetup` leaves them in; a `confined` session, or one with no
+  Skills, sets none. OpenCode reads this configuration after the person's own
+  files, and a list here replaces theirs, so a `skills.paths` the person's own
+  `opencode.json` sets is not read in a Frontier session; the `skills` folders
+  beside their configuration still are.
 
 A session may be given less than everything, by the Runtime's options, which an
 Application starting one passes as `runtimeOptions`:
 
 - `frontierTools` names the only Frontier tools the agent gets, such as
   `open_page, call_method`. A tool a later Frontier adds is left out.
-- `confined` gives the agent no shell, no edits, no web and no Frontier tool that
-  `frontierTools` does not name, and lets it read only files in the directory it
-  runs in. Its title is asked of its own model. These are OpenCode's own
-  permissions, set to refuse and never to ask, at the top and on the agent
-  itself, so the person's configuration does not undo them.
-- `withoutPersonalSetup` leaves out the person's own instructions, skills and
-  OpenCode configuration, which OpenCode otherwise sends with the first prompt.
-  OpenCode's home directory is then an empty one, for the commands it runs too,
-  and its sign-ins and conversations stay where they are. A plugin in a
-  `.opencode` above the directory the session runs in still runs, since
-  OpenCode has no way to leave it out.
+- `confined` gives the agent no shell, no edits, no web, no Skills and no
+  Frontier tool that `frontierTools` does not name, and lets it read only
+  files in the directory it runs in. Its title is asked of its own model.
+  These are OpenCode's own permissions, set to refuse and never to ask, at the
+  top and on the agent itself, so the person's configuration does not undo
+  them.
+- `withoutPersonalSetup` leaves out the person's own OpenCode instructions,
+  skills and configuration, which OpenCode otherwise sends with the first
+  prompt. OpenCode's home directory is then an empty one, for the commands it
+  runs too, and its sign-ins and conversations stay where they are. A plugin
+  in a `.opencode` above the directory the session runs in still runs, since
+  OpenCode has no way to leave it out. Frontier's Skills are still handed to
+  it, as Frontier's MCP servers are, unless the session is confined.
 
 OpenCode's free models refuse an OpenCode whose own tools are taken away
 altogether, so a confined session keeps the ones that read.

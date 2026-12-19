@@ -254,6 +254,48 @@ test('the launch config is empty for the default definition, and a variant alone
   });
 });
 
+test("the launch config hands OpenCode every Skill's folder as a skill path, alike with or without the personal setup, and none to a confined session or without Skills", () => {
+  const skills = [
+    { name: 'pdf', description: 'Reads PDFs', directory: '/skills/pdf-1' },
+    { name: 'review', description: 'Reviews changes', directory: '/skills/review-1' },
+  ];
+  const paths = { skills: { paths: ['/skills/pdf-1', '/skills/review-1'] } };
+  assert.deepEqual(launchConfig({ ...launchInput('/tmp'), skills }), paths);
+  assert.deepEqual(launchConfig({ ...launchInput('/tmp'), options: { withoutPersonalSetup: true }, skills }), paths);
+  assert.deepEqual(launchConfig({ ...launchInput('/tmp'), skills: [] }), {});
+  assert.equal(launchConfig({ ...launchInput('/tmp'), options: { confined: true }, skills }).skills, undefined);
+});
+
+test('a launch hands OpenCode the Skills beside the skill paths the worker sets, a session without the personal setup the Skills alone, and leaves their folders as they were', async () => {
+  const h = harness();
+  const runtime = createOpenCodeRuntime(h.context, h.machine);
+  await runtime.install();
+  const skills = ['pdf', 'review'].map((name) => {
+    const directory = join(h.base, 'skill-folders', `${name}-1`);
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, 'SKILL.md'), `---\nname: "${name}"\ndescription: "What ${name} is for"\n---\nUse ${name}.\n`);
+    return { name, description: `What ${name} is for`, directory };
+  });
+  const paths = skills.map((skill) => skill.directory);
+  const configOf = async (input: RuntimeLaunchInput): Promise<unknown> => {
+    const launched = (await runtime.launch(input)) as LaunchedAgent;
+    const [, created] = await request(launched, [
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1 } },
+      { jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd: h.home, mcpServers: [] } },
+    ]);
+    await launched.stop();
+    const config = (created?.result as { _meta: { config: string | null } })._meta.config;
+    return config === null ? null : JSON.parse(config);
+  };
+  assert.deepEqual(await configOf(launchInput(h.home, { skills })), { skills: { paths } });
+  h.machine.env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ skills: { paths: ['/theirs', paths[0]] }, model: 'ollama/llama' });
+  assert.deepEqual(await configOf(launchInput(h.home, { skills })), { skills: { paths: ['/theirs', ...paths] }, model: 'ollama/llama' });
+  assert.deepEqual(await configOf(launchInput(h.home, { skills, options: { withoutPersonalSetup: true } })), { skills: { paths } });
+  delete h.machine.env.OPENCODE_CONFIG_CONTENT;
+  assert.equal(await configOf(launchInput(h.home)), null);
+  for (const skill of skills) assert.deepEqual(readdirSync(skill.directory), ['SKILL.md'], "the Skill's folder is left as it was");
+});
+
 test('frontierTools gives the agent only the Frontier tools named, whatever Frontier adds later', () => {
   const rules = { 'frontier_*': 'deny', frontier_frontier_open_page: 'allow', frontier_frontier_call_method: 'allow' };
   assert.deepEqual(launchConfig({ ...launchInput('/tmp'), options: { frontierTools: 'open_page, frontier.call_method' } }), {

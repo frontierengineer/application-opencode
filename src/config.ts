@@ -30,7 +30,10 @@ function plain(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+// A list both set keeps every entry of each, the base's first, as the skill
+// paths the worker sets and the session's own do.
 export function merge(base: unknown, over: unknown): unknown {
+  if (Array.isArray(base) && Array.isArray(over)) return [...new Set([...base, ...over])];
   if (!plain(base) || !plain(over)) return over === undefined ? base : over;
   const merged: Record<string, unknown> = { ...base };
   for (const [key, value] of Object.entries(over)) merged[key] = merge(base[key], value);
@@ -100,6 +103,11 @@ export function launchConfig(input: RuntimeLaunchInput): Record<string, unknown>
   // itself: a confined session says nothing to a model the person was not told of.
   if (model && input.options.confined === true) config.small_model = model;
   if (permission) config.permission = permission;
+  // OpenCode reads every SKILL.md under each path, whatever its flags leave out
+  // of the person's own setup. A confined session reads only its own directory,
+  // and a Skill lives outside it.
+  const skills = [...new Set((input.skills ?? []).map((skill) => skill.directory))];
+  if (skills.length > 0 && input.options.confined !== true) config.skills = { paths: skills };
   const agent: Record<string, unknown> = {};
   if (!isEmptyDefinition(definition)) {
     agent.mode = 'primary';

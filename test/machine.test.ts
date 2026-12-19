@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { clearLocksLeftBy } from '../src/locks.ts';
 import { realMachine, run } from '../src/machine.ts';
+import { temporaryFolder } from './harness.ts';
 
 test('a command that runs too long is killed and answered as not finished', async () => {
   const started = Date.now();
@@ -20,7 +20,7 @@ test('a command that finishes in time answers its output and exit code', async (
 });
 
 test('a command killed for running too long is answered once it has ended, and the lock it took is then removed', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'opencode-locks-'));
+  const home = temporaryFolder('opencode-locks-');
   const machine = { ...realMachine, env: { HOME: home } };
   const lock = join(home, '.local', 'state', 'opencode', 'locks', 'taken.lock');
   const script = `require('fs').mkdirSync(${JSON.stringify(lock)}, { recursive: true }); require('fs').writeFileSync(${JSON.stringify(join(lock, 'meta.json'))}, JSON.stringify({ pid: process.pid, hostname: require('os').hostname() })); setTimeout(() => {}, 60_000)`;
