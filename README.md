@@ -28,8 +28,10 @@ On every worker, the worker bundle:
 - **Installs** `opencode-ai`, at the version this Application pins, into its own
   directory on the worker with npm when no usable OpenCode is found: the npm
   beside the Node that runs the worker, which a Frontier build carries, else the
-  PATH's. npm is given 10 minutes; a failed or stalled install is said
-  with its reason, and Frontier tries it again at longer and longer waits, or
+  PATH's. npm is held to its progress, not to the clock: it runs for as long
+  as it finishes requests, grows a download or writes into the install, and is
+  killed once it has done none of them for 2 minutes; a failed or stalled
+  install is said with its reason, and Frontier tries it again at longer and longer waits, or
   when the person does. A registry the worker cannot reach is named as unreachable, and a firewall's
   certificate npm does not trust is said as such.
 - **Lists models** with `opencode models --verbose` in the background, again

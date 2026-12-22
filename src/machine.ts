@@ -108,12 +108,28 @@ export interface Ran {
   error: string | null;
 }
 
-export interface RunOptions {
+// What a command with no fixed time to finish is held to instead.
+export interface Stall {
+  // Killed when it has made no progress for this long, and answered with an
+  // error saying so. Progress is anything it writes, and a new mark.
+  afterMilliseconds: number;
+  // How often the mark is read.
+  everyMilliseconds: number;
+  // How far it has got, in any words: an answer unlike the last is progress,
+  // and one that cannot be read is none.
+  mark(): Promise<string>;
+}
+
+export type RunOptions = {
   cwd?: string;
   env?: Record<string, string>;
+} & (
   // Killed when it runs longer, and answered with an error saying so.
-  timeoutMilliseconds: number;
-}
+  | { timeoutMilliseconds: number }
+  | { stall: Stall }
+);
+
+const seconds = (milliseconds: number): string => `${Math.round(milliseconds / 100) / 10} s`;
 
 const killedGraceMilliseconds = 5_000;
 
@@ -137,6 +153,9 @@ export function run(machine: Machine, command: Command, args: readonly string[],
       done({ pid: null, code: null, stdout: '', stderr: '', error: child.message });
       return;
     }
+    const stall = 'stall' in options ? options.stall : null;
+    const within = 'stall' in options ? options.stall.afterMilliseconds : options.timeoutMilliseconds;
+    const overdue = stall ? `it made no progress for ${seconds(within)}` : `it did not finish within ${seconds(within)}`;
     let stdout = '';
     let stderr = '';
     let settled = false;
@@ -147,19 +166,46 @@ export function run(machine: Machine, command: Command, args: readonly string[],
       settled = true;
       clearTimeout(deadline);
       clearTimeout(grace);
+      clearInterval(sampling);
       done(ran);
     };
     const killed = () => ({ pid: child.pid ?? null, code: null, stdout, stderr, error: timedOut });
     // A killed process is answered once its output closes, so it has ended
     // by then, or after killedGraceMilliseconds when something it started
     // still holds its output.
-    const deadline = setTimeout(() => {
-      timedOut = `it did not finish within ${Math.round(options.timeoutMilliseconds / 1000)} s`;
+    const expire = () => {
+      timedOut = overdue;
+      clearInterval(sampling);
       child.kill('SIGKILL');
       grace = setTimeout(() => settle(killed()), killedGraceMilliseconds);
-    }, options.timeoutMilliseconds);
-    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
-    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+    };
+    let deadline = setTimeout(expire, within);
+    const progressed = () => {
+      if (settled || timedOut !== null || !stall) return;
+      clearTimeout(deadline);
+      deadline = setTimeout(expire, within);
+    };
+    let last: string | null = null;
+    let reading = false;
+    const sample = async (read: Stall) => {
+      if (reading) return;
+      reading = true;
+      const mark = await read.mark().catch(() => last);
+      reading = false;
+      if (mark === last) return;
+      if (last !== null) progressed();
+      last = mark;
+    };
+    const sampling = stall ? setInterval(() => void sample(stall), stall.everyMilliseconds) : undefined;
+    if (stall) void sample(stall);
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8');
+      progressed();
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8');
+      progressed();
+    });
     child.on('error', (error) => settle({ pid: child.pid ?? null, code: null, stdout, stderr, error: error.message }));
     child.on('close', (code) => settle(timedOut === null ? { pid: child.pid ?? null, code, stdout, stderr, error: null } : killed()));
   });

@@ -4,6 +4,42 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
+const cache = join(process.env.HOME, '.npm');
+if (args[0] === 'config') {
+  process.stdout.write(`${cache}\n`);
+  process.exit(0);
+}
+if (process.env.FAKE_NPM_LOG) appendFileSync(process.env.FAKE_NPM_LOG, `${JSON.stringify(args)}\n`);
+const slowly = {
+  prefix: (step) => {
+    const into = join(args[args.indexOf('--prefix') + 1], 'node_modules', 'unpacking');
+    mkdirSync(into, { recursive: true });
+    writeFileSync(join(into, `file-${step}`), '');
+  },
+  cache: (step) => {
+    mkdirSync(join(cache, '_cacache', 'tmp'), { recursive: true });
+    appendFileSync(join(cache, '_cacache', 'tmp', 'download'), 'x'.repeat(step + 1));
+  },
+  growing: (step) => {
+    const into = join(args[args.indexOf('--prefix') + 1], 'node_modules', 'unpacking');
+    mkdirSync(into, { recursive: true });
+    appendFileSync(join(into, 'one-large-file'), 'x'.repeat(step + 1));
+  },
+  content: (step) => {
+    mkdirSync(join(cache, '_cacache', 'content-v2', 'sha512'), { recursive: true });
+    writeFileSync(join(cache, '_cacache', 'content-v2', 'sha512', `kept-${step}`), 'x');
+  },
+  requests: (step) => process.stderr.write(`npm http fetch GET 200 https://mirror.example.internal/package-${step} 12ms (cache miss)\n`),
+  stalled: () => {},
+};
+const slow = slowly[process.env.FAKE_NPM_SLOW];
+if (slow) {
+  const steps = process.env.FAKE_NPM_SLOW === 'stalled' ? 600 : 60;
+  for (let step = 0; step < steps; step += 1) {
+    slow(step);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
 const failures = {
   missing: 'npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/opencode-ai\n',
   network: 'npm error code EAI_AGAIN\nnpm error syscall getaddrinfo\nnpm error errno EAI_AGAIN\nnpm error request to https://registry.npmjs.org/opencode-ai failed, reason: getaddrinfo EAI_AGAIN registry.npmjs.org\n',
@@ -18,7 +54,6 @@ const specification = args[args.length - 1];
 const at = specification.lastIndexOf('@');
 const name = specification.slice(0, at);
 const version = specification.slice(at + 1);
-if (process.env.FAKE_NPM_LOG) appendFileSync(process.env.FAKE_NPM_LOG, `${JSON.stringify(args)}\n`);
 if (name === '@opencode-ai/plugin') {
   if (process.env.FAKE_NPM_PLUGIN_FAIL) {
     process.stderr.write(failures.network);
