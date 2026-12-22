@@ -35,7 +35,13 @@ On every worker, the worker bundle:
 - **Lists models** with `opencode models --verbose` in the background, again
   whenever the sign-ins change and otherwise every 12 hours. Models are grouped
   by provider and family, newest first, each with its context window and its
-  variants as a setting.
+  variants as a setting. Each model names its provider as `opencode auth list`
+  names it, so Frontier's Models view counts what its turns used to that
+  provider.
+- **Tells its providers' quotas** as far as OpenCode says, when the Models
+  view asks: each provider `opencode auth list` prints is an account, a key as
+  billed per token, a subscription as unavailable because OpenCode tells no
+  provider's quota. `auth.json` is never opened.
 - **Launches** one agent per session with `spawnAgent`, running `opencode acp`
   in the session's directory and speaking version 1 of the Agent Client Protocol.
 
@@ -131,11 +137,11 @@ appearance.
 | Path | What |
 | --- | --- |
 | `contributions.json` | The Application as data: its runtime and configuration view. |
-| `worker.ts`, `src/runtime.ts` | The runtime: probe, install and launch. |
+| `worker.ts`, `src/runtime.ts` | The runtime: probe, install, launch and quotas. |
 | `src/config.ts` | The session's model, variant, agent definition, limits and what its agents ask, as OpenCode config. |
 | `src/dependencies.ts` | What OpenCode would install beside each configuration it reads, installed ahead of it. |
 | `src/models.ts` | Reading `opencode models` into the interface's models. |
-| `src/signin.ts` | Reading `opencode auth list` into the names of the providers signed in to. |
+| `src/signin.ts` | Reading `opencode auth list` into the providers signed in to and how each signs in. |
 | `src/definition.ts` | Reading an agent definition's front matter. |
 | `src/installer.ts`, `src/machine.ts`, `src/version.ts` | Finding npm, running installs once at a time and naming a registry that cannot be reached, running processes with a deadline, and judging the version of an OpenCode the person installed. |
 | `surface.ts`, `src/status-view.ts` | The configuration view. |

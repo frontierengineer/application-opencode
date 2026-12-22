@@ -43,6 +43,34 @@ function words(value: string): string {
   return value.split(/[-_\s]+/).filter(Boolean).map((word) => `${word[0]!.toUpperCase()}${word.slice(1)}`).join(' ');
 }
 
+// A provider as OpenCode names it where it lists the sign-ins, which is the
+// word the quotas use, so the two meet in the Models view. OpenCode's model
+// list gives the id alone.
+const providerNames: Record<string, string> = {
+  opencode: 'OpenCode Zen',
+  anthropic: 'Anthropic',
+  openai: 'OpenAI',
+  google: 'Google',
+  'google-vertex': 'Vertex',
+  'google-vertex-anthropic': 'Vertex (Anthropic)',
+  'amazon-bedrock': 'Amazon Bedrock',
+  azure: 'Azure',
+  'github-copilot': 'GitHub Copilot',
+  'github-models': 'GitHub Models',
+  openrouter: 'OpenRouter',
+  xai: 'xAI',
+  deepseek: 'DeepSeek',
+  togetherai: 'Together AI',
+  fireworks: 'Fireworks AI',
+  huggingface: 'Hugging Face',
+  lmstudio: 'LMStudio',
+  zai: 'Z.AI',
+};
+
+export function providerName(id: string): string {
+  return providerNames[id] ?? words(id);
+}
+
 export function variantField(variants: readonly string[]): Field {
   return {
     type: 'select',
@@ -69,5 +97,5 @@ export function toRuntimeModels(listed: readonly ListedModel[]): RuntimeModel[] 
   }
   return [...groups.values()]
     .sort((a, b) => (a.provider === b.provider ? a.label.localeCompare(b.label) : a.provider === 'opencode' ? -1 : b.provider === 'opencode' ? 1 : a.provider.localeCompare(b.provider)))
-    .map((group) => ({ label: group.label, versions: group.versions.sort((a, b) => b.released.localeCompare(a.released)).map((entry) => entry.version) }));
+    .map((group) => ({ label: group.label, provider: providerName(group.provider), versions: group.versions.sort((a, b) => b.released.localeCompare(a.released)).map((entry) => entry.version) }));
 }

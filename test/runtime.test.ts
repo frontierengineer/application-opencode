@@ -67,6 +67,7 @@ test('a worker without OpenCode reports it missing, install puts the pinned vers
   assert.deepEqual(probe.models, [
     {
       label: 'Big Pickle (opencode)',
+      provider: 'OpenCode Zen',
       versions: [{
         id: 'opencode/big-pickle',
         label: 'Big Pickle',
@@ -82,6 +83,7 @@ test('a worker without OpenCode reports it missing, install puts the pinned vers
     },
     {
       label: 'Claude Opus (anthropic)',
+      provider: 'Anthropic',
       versions: [
         { id: 'anthropic/claude-opus-5-5', label: 'Claude Opus 5.5', contextWindow: 1000000 },
         { id: 'anthropic/claude-opus-4-8', label: 'Claude Opus 4.8', contextWindow: 200000 },
@@ -453,7 +455,35 @@ test('a session starts where what OpenCode wants could not be installed ahead of
 
 test('a plain model list without details still gives models', () => {
   assert.deepEqual(toRuntimeModels(parseModels('opencode/big-pickle\nanthropic/claude-x\n')), [
-    { label: 'Big Pickle (opencode)', versions: [{ id: 'opencode/big-pickle', label: 'big-pickle' }] },
-    { label: 'Claude X (anthropic)', versions: [{ id: 'anthropic/claude-x', label: 'claude-x' }] },
+    { label: 'Big Pickle (opencode)', provider: 'OpenCode Zen', versions: [{ id: 'opencode/big-pickle', label: 'big-pickle' }] },
+    { label: 'Claude X (anthropic)', provider: 'Anthropic', versions: [{ id: 'anthropic/claude-x', label: 'claude-x' }] },
   ]);
+});
+
+test('each model names its provider as OpenCode itself lists it when signed in, and one it has no name for by its id in words', () => {
+  const named = (id: string) => toRuntimeModels(parseModels(`${id}/m\n`))[0]?.provider;
+  assert.deepEqual(['openai', 'github-copilot', 'openrouter', 'amazon-bedrock', 'google', 'some-new_lab'].map(named), ['OpenAI', 'GitHub Copilot', 'OpenRouter', 'Amazon Bedrock', 'Google', 'Some New Lab']);
+});
+
+test('the quotas are each provider OpenCode says it is signed in to, asked of OpenCode and never read from auth.json: a key billed per token, a subscription unavailable since OpenCode tells no quota, and none while it is not installed', { timeout: 60_000 }, async () => {
+  const h = harness();
+  const runtime = createOpenCodeRuntime(h.context, h.machine);
+  assert.deepEqual(await runtime.quotas?.(), { accounts: [] });
+  await runtime.install();
+  assert.deepEqual(await runtime.quotas?.(), { accounts: [] });
+  const data = join(h.home, '.local', 'share', 'opencode');
+  mkdirSync(data, { recursive: true });
+  execFileSync('mkfifo', [join(data, 'auth.json')]);
+  writeFileSync(join(h.home, 'auth-list.txt'), listed.replace('2 credentials', '3 credentials').replace('│\n└  3', '│\n●  Anthropic \u001b[90moauth\n│\n└  3'));
+  assert.deepEqual(await runtime.quotas?.(), {
+    accounts: [
+      { provider: 'OpenRouter', status: 'metered', windows: [], reason: 'Billed per token; no quota' },
+      { provider: 'GitHub Copilot', status: 'unavailable', windows: [], reason: 'OpenCode does not tell the quota of GitHub Copilot' },
+      { provider: 'Anthropic', status: 'unavailable', windows: [], reason: 'OpenCode does not tell the quota of Anthropic' },
+    ],
+  });
+  writeFileSync(join(h.home, 'auth-list.txt'), listed);
+  assert.deepEqual((await runtime.quotas?.() as { accounts: { provider: string; status: string }[] }).accounts.map(({ provider, status }) => [provider, status]), [['OpenRouter', 'metered'], ['GitHub Copilot', 'unavailable'], ['Anthropic', 'metered']]);
+  writeFileSync(join(h.home, 'auth-list.txt'), 'providers: openrouter\n');
+  assert.deepEqual(failureOf(await runtime.quotas?.()), { ok: false, message: 'OpenCode did not list the providers it is signed in to.', retriable: true });
 });

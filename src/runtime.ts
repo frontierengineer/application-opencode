@@ -9,6 +9,7 @@ import type {
   RuntimeLaunchInput,
   RuntimeModel,
   RuntimeProbe,
+  RuntimeQuotas,
   RuntimeSignIn,
   Unavailable,
 } from '../../application';
@@ -18,7 +19,7 @@ import { type InstallOutcome, Installer, npmInstall } from './installer.ts';
 import { clearLocksLeftBy } from './locks.ts';
 import { type Command, type Machine, type Ran, firstExecutable, homeOf, lastLines, nodeAware, realMachine, run, which } from './machine.ts';
 import { parseModels, toRuntimeModels } from './models.ts';
-import { providersListed } from './signin.ts';
+import { providersListed, signInsListed } from './signin.ts';
 import { failure, text } from './text.ts';
 import { judgeVersion } from './version.ts';
 
@@ -212,6 +213,26 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
     }
   }
 
+  // OpenCode tells no provider's quota, and its sign-ins are its own to read:
+  // it is asked which providers it is signed in to and how, and each is told
+  // as far as that says.
+  async function quotas(): Promise<RuntimeQuotas | Failure | Unavailable> {
+    try {
+      const binary = await locate();
+      if (!binary) return { accounts: [] };
+      const ran = await list(binary, ['auth', 'list'], 15_000);
+      const listed = ran.code === 0 ? signInsListed(ran.stdout) : null;
+      if (listed === null) return failure(t('quotas.not_listed'), true);
+      return {
+        accounts: listed.map(({ name, how }) => (how === 'key'
+          ? { provider: name, status: 'metered' as const, windows: [], reason: t('quotas.metered') }
+          : { provider: name, status: 'unavailable' as const, windows: [], reason: t('quotas.untold', { provider: name }) })),
+      };
+    } catch (error) {
+      return failure(t('probe.could_not_run', { reason: error instanceof Error ? error.message : String(error) }), true);
+    }
+  }
+
   function installReason(outcome: Extract<InstallOutcome, { ok: false }>): string {
     if (!outcome.unreached) return outcome.reason;
     const { host, code, certificate } = outcome.unreached;
@@ -270,5 +291,5 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
     return spawned.value;
   }
 
-  return { probe, install, launch };
+  return { probe, install, launch, quotas };
 }
