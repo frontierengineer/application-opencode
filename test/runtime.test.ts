@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -63,6 +63,7 @@ test('a worker without OpenCode reports it missing, install puts the pinned vers
   const probe = await eventually(async () => probeOf(await runtime.probe()), (answer) => (answer.models?.length ?? 0) > 0);
   assert.equal(probe.ready, true);
   assert.equal(probe.reason, undefined);
+  assert.deepEqual(probe.signIn, { signedIn: false, methods: [{ id: 'provider', label: 'Add a model provider', description: 'Choose one in OpenCode, then sign in or paste its key', command: join(h.base, 'private', 'agent', 'node_modules', 'opencode-ai', 'bin', 'opencode'), args: ['auth', 'login'] }] });
   assert.deepEqual(probe.models, [
     {
       label: 'Big Pickle (opencode)',
@@ -129,8 +130,36 @@ test('a failed install is reported and waits before it is tried again', async ()
   const failed = failureOf(await runtime.install());
   assert.equal(failed.message, 'Installing OpenCode did not finish: npm error code E404 npm error 404 Not Found - GET https://registry.npmjs.org/opencode-ai.');
   assert.match(probeOf(await runtime.probe()).reason ?? '', /tried again in 1 min\.$/);
+  assert.equal(probeOf(await runtime.probe({ recheck: false })).missing, true, 'a Frontier that times the tries itself is told it is still missing');
   h.advance(2 * 60_000);
   assert.equal(probeOf(await runtime.probe()).missing, true);
+});
+
+// What OpenCode 1.19.6 prints with two providers signed in and one key set.
+const listed = '\u001b[0m\n┌  Credentials \u001b[90m~/.local/share/opencode/auth.json\n│\n●  OpenRouter \u001b[90mapi\n│\n●  GitHub Copilot \u001b[90moauth\n│\n└  2 credentials\n\n┌  Environment\n│\n●  Anthropic \u001b[90mANTHROPIC_API_KEY\n│\n└  1 environment variable\n\n';
+
+test('the providers signed in to are read from OpenCode, kept until its sign-ins change or a recheck, never from auth.json, and a list it cannot read is told as neither', { timeout: 60_000 }, async () => {
+  const h = harness();
+  const runtime = createOpenCodeRuntime(h.context, h.machine);
+  await runtime.install();
+  const signIn = async (recheck = false) => { const { ready, signIn: told } = probeOf(await runtime.probe({ recheck })); return [ready, told?.signedIn, told?.account]; };
+  const asked = () => readFileSync(join(h.home, 'auth-list.log'), 'utf8').trim().split('\n').length;
+  assert.deepEqual(await signIn(), [true, false, undefined]);
+  writeFileSync(join(h.home, 'auth-list.txt'), listed);
+  assert.deepEqual(await signIn(), [true, false, undefined], 'the answer is kept');
+  assert.equal(asked(), 1);
+  const data = join(h.home, '.local', 'share', 'opencode');
+  mkdirSync(data, { recursive: true });
+  execFileSync('mkfifo', [join(data, 'auth.json')]);
+  assert.deepEqual(await signIn(), [true, true, 'OpenRouter, GitHub Copilot, Anthropic']);
+  writeFileSync(join(h.home, 'auth-list.txt'), 'providers: openrouter\n');
+  assert.deepEqual(await signIn(true), [true, null, undefined]);
+  assert.equal(asked(), 3);
+  await signIn();
+  assert.equal(asked(), 3);
+  writeFileSync(join(h.home, 'auth-list.txt'), listed.replace('2 credentials', '3 credentials'));
+  h.advance(61_000);
+  assert.deepEqual(await signIn(), [true, null, undefined], 'a list with fewer rows than it counts is not read');
 });
 
 function ownOpenCode(h: ReturnType<typeof harness>, directory: string, prefix = ''): string {

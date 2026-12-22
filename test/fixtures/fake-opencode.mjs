@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 
@@ -19,6 +19,12 @@ function leaveInstallLock() {
   mkdirSync(lock, { recursive: true });
   writeFileSync(join(lock, 'heartbeat'), '');
   writeFileSync(join(lock, 'meta.json'), JSON.stringify({ token: 'fake', pid: process.pid, hostname: hostname(), createdAt: new Date().toISOString() }));
+}
+if (command === 'auth' && rest[0] === 'list') {
+  const home = process.env.HOME || homedir();
+  appendFileSync(join(home, 'auth-list.log'), 'asked\n');
+  process.stdout.write(existsSync(join(home, 'auth-list.txt')) ? readFileSync(join(home, 'auth-list.txt'), 'utf8') : '\u001b[0m\n┌  Credentials \u001b[90m~/.local/share/opencode/auth.json\n│\n└  0 credentials\n\n');
+  process.exit(0);
 }
 if (command === 'models') {
   leaveInstallLock();

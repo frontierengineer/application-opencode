@@ -9,9 +9,9 @@ Its id is `github.com/frontierengineer/application-opencode`, the repository it
 is published from.
 
 OpenCode works at once with its free models, with nothing to sign in to. To use
-your own model provider, you sign in to it once on each worker in OpenCode
-itself, with `opencode auth login`. The Runtime never holds or asks for a
-sign-in.
+your own model provider, you sign in to it once on each worker, from Frontier's
+Models view, which runs `opencode auth login` there in a terminal you type
+into. The Runtime never holds or opens a sign-in.
 
 ## What it does
 
@@ -22,12 +22,15 @@ On every worker, the worker bundle:
   starts, is at least the minimum version (`agentMinimum` in `src/runtime.ts`)
   and is of the same major version; the log says which OpenCode runs, and why
   the person's was passed over.
+- **Tells which providers are signed in**, by the names `opencode auth list`
+  prints. The answer is kept until `auth.json` changes, which is never opened,
+  or Frontier asks for a new one. A list it cannot read is told as not known.
 - **Installs** `opencode-ai`, at the version this Application pins, into its own
   directory on the worker with npm when no usable OpenCode is found: the npm
   beside the Node that runs the worker, which a Frontier build carries, else the
-  PATH's. npm is given 10 minutes; a failed or stalled install is tried again
-  after 1, 4, 16, then every 60 minutes, and its reason shows meanwhile. A
-  registry the worker cannot reach is named as unreachable, and a firewall's
+  PATH's. npm is given 10 minutes; a failed or stalled install is said
+  with its reason, and Frontier tries it again at longer and longer waits, or
+  when the person does. A registry the worker cannot reach is named as unreachable, and a firewall's
   certificate npm does not trust is said as such.
 - **Lists models** with `opencode models --verbose` in the background, again
   whenever the sign-ins change and otherwise every 12 hours. Models are grouped
@@ -116,7 +119,7 @@ person's configuration as it lists the models, and for a repository's
 `.opencode` as a session starts there.
 
 Every process the Runtime runs has a deadline, so a probe always answers:
-`opencode --version` is given 15 seconds and `opencode models` 60.
+`opencode --version` and `opencode auth list` are given 15 seconds and `opencode models` 60.
 
 The surface bundle's **configuration view** shows OpenCode's state on every
 worker, its models, and how to add a model provider. It is plain HTML and
@@ -132,6 +135,7 @@ appearance.
 | `src/config.ts` | The session's model, variant, agent definition, limits and what its agents ask, as OpenCode config. |
 | `src/dependencies.ts` | What OpenCode would install beside each configuration it reads, installed ahead of it. |
 | `src/models.ts` | Reading `opencode models` into the interface's models. |
+| `src/signin.ts` | Reading `opencode auth list` into the names of the providers signed in to. |
 | `src/definition.ts` | Reading an agent definition's front matter. |
 | `src/installer.ts`, `src/machine.ts`, `src/version.ts` | Finding npm, running installs once at a time and naming a registry that cannot be reached, running processes with a deadline, and judging the version of an OpenCode the person installed. |
 | `surface.ts`, `src/status-view.ts` | The configuration view. |

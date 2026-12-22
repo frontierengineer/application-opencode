@@ -5,6 +5,8 @@
     "probe.install_failed": "Installing OpenCode on this worker did not finish: {reason}. It is tried again in {minutes} min.",
     "probe.broken": "OpenCode at {path} does not start: {reason}. Reinstall it, or remove it so it is installed automatically.",
     "probe.could_not_run": "Checking OpenCode on this worker did not finish: {reason}.",
+    "signin.provider": "Add a model provider",
+    "signin.provider_description": "Choose one in OpenCode, then sign in or paste its key",
     "install.failed": "Installing OpenCode did not finish: {reason}.",
     "install.not_found_after": "npm finished, but OpenCode is not where it was installed",
     "install.unreachable": "this worker can't reach {host} ({code}), so npm cannot download OpenCode. Check the worker's network connection, and its proxy if it needs one: npm reads HTTPS_PROXY and its own `proxy` setting",
@@ -32,18 +34,11 @@
     "status.no_workers_heading": "No workers yet",
     "status.no_workers": "OpenCode runs on workers. Pair a worker from the Devices view, and it shows here.",
     "status.signin_heading": "Adding a model provider on a worker",
-    "status.signin_step_terminal": "Open a terminal on the worker from the Devices view.",
-    "status.signin_step_run": "Run",
-    "status.signin_step_done": "Choose the provider and sign in. Its models show here within a few minutes.",
+    "status.signin": "Sign in from the Models view on a Workstation: choose OpenCode, then Sign in on the worker, and choose the provider. OpenCode's own login runs there, and the provider's models show here once it ends.",
     "status.signin_alternative": "A provider's key in the worker's environment, such as `ANTHROPIC_API_KEY`, works too once the worker is restarted.",
-    "status.copy": "Copy command",
-    "status.copied": "Copied {command}. Run it in a terminal on the worker.",
-    "status.not_copied": "The command was not copied.",
     "status.check_again": "Check again",
     "status.more_models": "{count} more models",
-    "info.copy": "Puts the sign-in command on the clipboard, to paste into a terminal on the worker.",
     "info.check_again": "Lists the workers again, with any paired since.",
-    "info.more_models": "Shows every other model this worker offers.",
-    "toast.try_again": "Try again."
+    "info.more_models": "Shows every other model this worker offers."
   }
 }

@@ -9,6 +9,7 @@ import type {
   RuntimeLaunchInput,
   RuntimeModel,
   RuntimeProbe,
+  RuntimeSignIn,
   Unavailable,
 } from '../../application';
 import { launchConfig, merge, withoutPersonalSetup } from './config.ts';
@@ -17,6 +18,7 @@ import { type InstallOutcome, Installer, npmInstall } from './installer.ts';
 import { clearLocksLeftBy } from './locks.ts';
 import { type Command, type Machine, type Ran, firstExecutable, homeOf, lastLines, nodeAware, realMachine, run, which } from './machine.ts';
 import { parseModels, toRuntimeModels } from './models.ts';
+import { providersListed } from './signin.ts';
 import { failure, text } from './text.ts';
 import { judgeVersion } from './version.ts';
 
@@ -28,6 +30,7 @@ export const agentMinimum = '1.19.6';
 
 const refreshAfterMilliseconds = 12 * 60 * 60 * 1000;
 const retryRefreshAfterMilliseconds = 10 * 60 * 1000;
+const askUntoldAgainAfterMilliseconds = 60 * 1000;
 
 interface Binary {
   command: Command;
@@ -59,6 +62,7 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
   let cache: ModelCache | null | undefined;
   let refreshing: Promise<void> | null = null;
   let refreshFailedAt = 0;
+  let providers: { key: string; at: number; names: string[] | null } | null = null;
 
   const dataDirectory = () => join(machine.env.XDG_DATA_HOME || join(homeOf(machine), '.local', 'share'), 'opencode');
 
@@ -129,8 +133,8 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
     return cache;
   }
 
-  async function listModels(binary: Binary, args: string[]): Promise<Ran> {
-    const ran = await run(machine, binary.command, args, { cwd: context.directories.scratch, timeoutMilliseconds: 60_000 });
+  async function list(binary: Binary, args: string[], timeoutMilliseconds: number): Promise<Ran> {
+    const ran = await run(machine, binary.command, args, { cwd: context.directories.scratch, timeoutMilliseconds });
     if (ran.pid !== null) await clearLocksLeftBy(machine, ran.pid);
     return ran;
   }
@@ -141,8 +145,8 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
     refreshing = (async () => {
       try {
         await dependencies.settle([configurationDirectory(machine)], version ?? agentVersion);
-        let ran = await listModels(binary, ['models', '--verbose']);
-        if (ran.code !== 0) ran = await listModels(binary, ['models']);
+        let ran = await list(binary, ['models', '--verbose'], 60_000);
+        if (ran.code !== 0) ran = await list(binary, ['models'], 60_000);
         if (ran.code !== 0) throw new Error(ran.error ?? (lastLines(ran.stderr) || `exit code ${ran.code}`));
         const models = toRuntimeModels(parseModels(ran.stdout));
         if (models.length === 0) throw new Error('OpenCode listed no models');
@@ -167,12 +171,31 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
     return stored ? stored.models : [];
   }
 
-  async function probe(): Promise<RuntimeProbe | Failure | Unavailable> {
+  // Asked of OpenCode itself and kept until its sign-ins change, whose file is
+  // only stat'd. A list that cannot be read is asked for again in a minute.
+  async function signInOf(binary: Binary, recheck: boolean): Promise<RuntimeSignIn> {
+    const key = `${binary.path}:${await authStamp()}`;
+    const old = providers === null || providers.key !== key || (providers.names === null && machine.now() - providers.at > askUntoldAgainAfterMilliseconds);
+    if (recheck || old) {
+      const ran = await list(binary, ['auth', 'list'], 15_000);
+      providers = { key, at: machine.now(), names: ran.code === 0 ? providersListed(ran.stdout) : null };
+    }
+    const names = providers?.names ?? null;
+    return {
+      signedIn: names === null ? null : names.length > 0,
+      ...(names !== null && names.length > 0 ? { account: names.join(', ') } : {}),
+      methods: [{ id: 'provider', label: t('signin.provider'), description: t('signin.provider_description'), command: binary.command.command, args: [...binary.command.args, 'auth', 'login'] }],
+    };
+  }
+
+  // A Frontier that asks with an input times the tries of a failed install
+  // itself; one that asks with none tries at every probe that says missing.
+  async function probe(input?: { recheck: boolean }): Promise<RuntimeProbe | Failure | Unavailable> {
     try {
       if (installer.busy) return { ready: false, reason: t('probe.installing') };
       const binary = await locate();
       if (!binary) {
-        const failed = installer.failure();
+        const failed = input ? null : installer.failure();
         if (failed) {
           const minutes = Math.max(1, Math.ceil((failed.retryAt - machine.now()) / 60_000));
           return { ready: false, reason: t('probe.install_failed', { reason: failed.message, minutes }) };
@@ -182,7 +205,8 @@ export function createOpenCodeRuntime(context: RuntimeContext, machine: Machine 
       const checked = await check(binary);
       if (checked.problem !== null) return { ready: false, reason: t('probe.broken', { path: binary.path, reason: checked.problem }) };
       const models = await currentModels(binary, checked.version);
-      return models.length > 0 ? { ready: true, models } : { ready: true };
+      const signIn = await signInOf(binary, input?.recheck === true);
+      return models.length > 0 ? { ready: true, signIn, models } : { ready: true, signIn };
     } catch (error) {
       return failure(t('probe.could_not_run', { reason: error instanceof Error ? error.message : String(error) }), true);
     }
