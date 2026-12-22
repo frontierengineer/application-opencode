@@ -122,7 +122,7 @@ Every process the Runtime runs has a deadline, so a probe always answers:
 `opencode --version` and `opencode auth list` are given 15 seconds and `opencode models` 60.
 
 The surface bundle's **configuration view** shows OpenCode's state on every
-worker, its models, and how to add a model provider. It is plain HTML and
+worker and its models. It is plain HTML and
 `frontier-*` elements, drawn by Frontier's Design System in the person's own
 appearance.
 

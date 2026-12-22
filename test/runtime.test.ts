@@ -63,7 +63,7 @@ test('a worker without OpenCode reports it missing, install puts the pinned vers
   const probe = await eventually(async () => probeOf(await runtime.probe()), (answer) => (answer.models?.length ?? 0) > 0);
   assert.equal(probe.ready, true);
   assert.equal(probe.reason, undefined);
-  assert.deepEqual(probe.signIn, { signedIn: false, methods: [{ id: 'provider', label: 'Add a model provider', description: 'Choose one in OpenCode, then sign in or paste its key', command: join(h.base, 'private', 'agent', 'node_modules', 'opencode-ai', 'bin', 'opencode'), args: ['auth', 'login'] }] });
+  assert.deepEqual(probe.signIn, { signedIn: false, methods: [{ id: 'provider', label: 'Add a model provider', description: 'Chosen in OpenCode, then signed in to or given its key', command: join(h.base, 'private', 'agent', 'node_modules', 'opencode-ai', 'bin', 'opencode'), args: ['auth', 'login'] }] });
   assert.deepEqual(probe.models, [
     {
       label: 'Big Pickle (opencode)',
@@ -120,7 +120,7 @@ test('an OpenCode that does not start says so with its own words', async () => {
   const fresh = createOpenCodeRuntime(h.context, h.machine);
   const probe = probeOf(await fresh.probe());
   assert.equal(probe.ready, false);
-  assert.match(probe.reason ?? '', /^OpenCode at .* does not start: error while loading shared libraries: libstdc\+\+\.so\.6\. Reinstall it/);
+  assert.match(probe.reason ?? '', /^OpenCode at .* does not start: error while loading shared libraries: libstdc\+\+\.so\.6\. With it removed, OpenCode is installed automatically\.$/);
 });
 
 test('a failed install is reported and waits before it is tried again', async () => {
@@ -219,7 +219,7 @@ test('an install that cannot reach the registry, or reaches it through an untrus
   const h = harness();
   const runtime = createOpenCodeRuntime(h.context, h.machine);
   h.machine.env.FAKE_NPM_FAIL = 'network';
-  assert.equal(failureOf(await runtime.install()).message, "Installing OpenCode did not finish: this worker can't reach registry.npmjs.org (EAI_AGAIN), so npm cannot download OpenCode. Check the worker's network connection, and its proxy if it needs one: npm reads HTTPS_PROXY and its own `proxy` setting.");
+  assert.equal(failureOf(await runtime.install()).message, "Installing OpenCode did not finish: this worker can't reach registry.npmjs.org (EAI_AGAIN), so npm cannot download OpenCode; npm reads HTTPS_PROXY and its own `proxy` setting.");
   assert.match(probeOf(await runtime.probe()).reason ?? '', /^Installing OpenCode on this worker did not finish: this worker can't reach registry\.npmjs\.org/);
   h.advance(2 * 60 * 60_000);
   h.machine.env.FAKE_NPM_FAIL = 'certificate';
