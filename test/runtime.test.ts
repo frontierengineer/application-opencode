@@ -67,6 +67,7 @@ test('a worker without OpenCode reports it missing, install puts the pinned vers
   assert.deepEqual(probe.models, [
     {
       label: 'Big Pickle (opencode)',
+      provider: 'OpenCode Zen',
       versions: [{
         id: 'opencode/big-pickle',
         label: 'Big Pickle',
@@ -82,6 +83,7 @@ test('a worker without OpenCode reports it missing, install puts the pinned vers
     },
     {
       label: 'Claude Opus (anthropic)',
+      provider: 'Anthropic',
       versions: [
         { id: 'anthropic/claude-opus-5-5', label: 'Claude Opus 5.5', contextWindow: 1000000 },
         { id: 'anthropic/claude-opus-4-8', label: 'Claude Opus 4.8', contextWindow: 200000 },
@@ -453,7 +455,11 @@ test('a session starts where what OpenCode wants could not be installed ahead of
 
 test('a plain model list without details still gives models', () => {
   assert.deepEqual(toRuntimeModels(parseModels('opencode/big-pickle\nanthropic/claude-x\n')), [
-    { label: 'Big Pickle (opencode)', versions: [{ id: 'opencode/big-pickle', label: 'big-pickle' }] },
-    { label: 'Claude X (anthropic)', versions: [{ id: 'anthropic/claude-x', label: 'claude-x' }] },
+    { label: 'Big Pickle (opencode)', provider: 'OpenCode Zen', versions: [{ id: 'opencode/big-pickle', label: 'big-pickle' }] },
+    { label: 'Claude X (anthropic)', provider: 'Anthropic', versions: [{ id: 'anthropic/claude-x', label: 'claude-x' }] },
   ]);
+});
+
+test('a model is named by its provider in the words the other Runtimes use, or in its own id\'s', () => {
+  assert.deepEqual(toRuntimeModels(parseModels('openai/gpt-x\nmy-lab/tiny\n')).map((model) => model.provider), ['My Lab', 'OpenAI']);
 });

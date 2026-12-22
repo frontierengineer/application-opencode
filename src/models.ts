@@ -43,6 +43,13 @@ function words(value: string): string {
   return value.split(/[-_\s]+/).filter(Boolean).map((word) => `${word[0]!.toUpperCase()}${word.slice(1)}`).join(' ');
 }
 
+// In the words the Runtimes of these providers name them by, so that what each
+// is used for counts under one name; another is named from its id.
+const providers: Record<string, string> = {
+  anthropic: 'Anthropic', openai: 'OpenAI', opencode: 'OpenCode Zen', google: 'Google', 'google-vertex': 'Google Vertex AI', 'google-vertex-anthropic': 'Google Vertex AI',
+  'amazon-bedrock': 'Amazon Bedrock', azure: 'Azure OpenAI', 'github-copilot': 'GitHub Copilot', openrouter: 'OpenRouter', xai: 'xAI', deepseek: 'DeepSeek',
+};
+
 export function variantField(variants: readonly string[]): Field {
   return {
     type: 'select',
@@ -69,5 +76,5 @@ export function toRuntimeModels(listed: readonly ListedModel[]): RuntimeModel[] 
   }
   return [...groups.values()]
     .sort((a, b) => (a.provider === b.provider ? a.label.localeCompare(b.label) : a.provider === 'opencode' ? -1 : b.provider === 'opencode' ? 1 : a.provider.localeCompare(b.provider)))
-    .map((group) => ({ label: group.label, versions: group.versions.sort((a, b) => b.released.localeCompare(a.released)).map((entry) => entry.version) }));
+    .map((group) => ({ label: group.label, provider: providers[group.provider] ?? words(group.provider), versions: group.versions.sort((a, b) => b.released.localeCompare(a.released)).map((entry) => entry.version) }));
 }
